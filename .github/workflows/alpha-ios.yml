@@ -1,0 +1,37 @@
+# Builds the Alpha iPhone app on a Mac runner and uploads an unsigned .ipa
+# you can install with Sideloadly or AltStore (they sign it with your Apple ID).
+name: alpha-ios
+on:
+  push:
+    paths: ['Alpha/**', '.github/workflows/alpha-ios.yml']
+  pull_request:
+    paths: ['Alpha/**', '.github/workflows/alpha-ios.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: checkout repository
+        uses: actions/checkout@v6
+      - name: show Xcode version
+        run: xcodebuild -version
+      - name: build app
+        working-directory: Alpha
+        run: |
+          xcodebuild -project Alpha.xcodeproj -scheme Alpha -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+      - name: package unsigned ipa
+        working-directory: Alpha
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/Alpha.app Payload/
+          zip -qry Alpha-unsigned.ipa Payload
+      - name: upload ipa
+        uses: actions/upload-artifact@v7
+        with:
+          name: Alpha-unsigned-ipa
+          path: Alpha/Alpha-unsigned.ipa
