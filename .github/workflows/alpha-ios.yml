@@ -35,3 +35,40 @@ jobs:
         with:
           name: Alpha-unsigned-ipa
           path: Alpha/Alpha-unsigned.ipa
+
+  # Runs Alpha in the iPhone simulator with a few duplicate photos and
+  # saves a screenshot of the results screen.
+  screenshot:
+    runs-on: macos-15
+    steps:
+      - name: checkout repository
+        uses: actions/checkout@v6
+      - name: build for simulator
+        working-directory: Alpha
+        run: |
+          xcodebuild -project Alpha.xcodeproj -scheme Alpha -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: run and screenshot
+        working-directory: Alpha
+        run: |
+          UDID=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone 16"))][0].udid')
+          echo "Simulator: $UDID"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          mkdir -p shots media
+          SRC=$(ls /System/Library/Desktop\ Pictures/*.heic | head -1)
+          sips -s format jpeg "$SRC" --out media/a.jpg
+          cp media/a.jpg media/b.jpg
+          sips -Z 1200 media/a.jpg --out media/c.jpg
+          xcrun simctl addmedia "$UDID" media/a.jpg media/b.jpg media/c.jpg
+          xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/Alpha.app
+          xcrun simctl privacy "$UDID" grant photos app.alpha.storagecleaner
+          xcrun simctl launch "$UDID" app.alpha.storagecleaner
+          sleep 20
+          xcrun simctl io "$UDID" screenshot shots/home.png
+      - name: upload screenshot
+        uses: actions/upload-artifact@v7
+        with:
+          name: Alpha-screenshot
+          path: Alpha/shots/
