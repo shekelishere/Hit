@@ -67,6 +67,11 @@ jobs:
           xcrun simctl launch "$UDID" app.alpha.storagecleaner
           sleep 20
           xcrun simctl io "$UDID" screenshot shots/home.png
+          # Small preview in the log, for reviewers who can't download artifacts.
+          sips -s format jpeg -s formatOptions 60 -Z 720 shots/home.png --out shots/home-small.jpg
+          echo "=== PREVIEW home ==="
+          base64 -i shots/home-small.jpg | tr -d '\n'
+          echo
       - name: upload screenshot
         uses: actions/upload-artifact@v7
         with:
