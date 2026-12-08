@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.BaseColumns
 import android.provider.MediaStore
+import android.util.Log
 import android.util.Size
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -50,6 +51,7 @@ class MediaScanner(context: Context) {
         // 2. Group duplicates and similar shots.
         progress(0.9f, "Finding duplicates…")
         val printed = photos.indices.mapNotNull { i -> prints[i]?.let { Printed(photos[i], it) } }
+        Log.i("Alpha", "Photos: ${photos.size}, fingerprinted: ${printed.size}, screenshots: ${screenshots.size}, videos: ${videos.size}")
         val duplicateSets = findDuplicates(printed)
         val inDuplicates = duplicateSets.flatten().map { it.key }.toSet()
         val similarSets = findSimilar(printed.filter { it.item.key !in inDuplicates })

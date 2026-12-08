@@ -25,6 +25,9 @@ adb push "$APK" /sdcard/Download/some-game-installer.apk
 adb shell content call --method scan_volume --uri content://media --arg external_primary
 sleep 5
 
+echo "=== Indexed photos ==="
+adb shell content query --uri content://media/external/images/media --projection _display_name:width:height:_size:relative_path
+
 adb logcat -c
 adb shell am start -W -n $PKG/.MainActivity
 sleep 25
@@ -55,6 +58,9 @@ read W H <<<"$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | tr 'x' ' 
 adb shell input swipe $((W / 2)) $((H * 4 / 5)) $((W / 2)) $((H / 5)) 400
 sleep 2
 dump home-scrolled
+
+echo "=== Alpha log ==="
+adb logcat -d -s Alpha:I
 
 echo "=== Crashes ==="
 adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime" -A 15 || echo "none"
