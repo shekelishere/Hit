@@ -14,13 +14,11 @@ adb shell appops set $PKG MANAGE_EXTERNAL_STORAGE allow
 adb shell appops set $PKG GET_USAGE_STATS allow
 
 # Test files: a photo, an exact copy, a resized copy, an old screenshot, a leftover APK.
-convert -size 1200x900 plasma:fractal "$OUT/a.jpg"
-convert -size 1080x2340 gradient:navy-skyblue "$OUT/shot.png"
-convert "$OUT/a.jpg" -resize 50% "$OUT/c.jpg"
+python3 "$(dirname "$0")/make-test-images.py" "$OUT"
 adb shell mkdir -p /sdcard/Pictures/Screenshots /sdcard/Download
-adb push "$OUT/a.jpg" /sdcard/Pictures/IMG_0001.jpg
-adb push "$OUT/a.jpg" /sdcard/Pictures/IMG_0001_copy.jpg
-adb push "$OUT/c.jpg" /sdcard/Pictures/IMG_0001_small.jpg
+adb push "$OUT/a.png" /sdcard/Pictures/IMG_0001.png
+adb push "$OUT/a.png" /sdcard/Pictures/IMG_0001_copy.png
+adb push "$OUT/c.png" /sdcard/Pictures/IMG_0001_small.png
 adb push "$OUT/shot.png" /sdcard/Pictures/Screenshots/Screenshot_20250101.png
 adb shell touch -t 202501010000 /sdcard/Pictures/Screenshots/Screenshot_20250101.png
 adb push "$APK" /sdcard/Download/some-game-installer.apk
@@ -53,7 +51,8 @@ if [ -n "$B" ]; then
 fi
 
 # Scroll down on home for the rest of the cards.
-adb shell input swipe 540 1800 540 600 400
+read W H <<<"$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | tr 'x' ' ')"
+adb shell input swipe $((W / 2)) $((H * 4 / 5)) $((W / 2)) $((H / 5)) 400
 sleep 2
 dump home-scrolled
 
@@ -63,8 +62,7 @@ adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime" -A 15 || echo "none"
 # Small previews in the log, for reviewers who can't download artifacts.
 for f in home duplicates home-scrolled; do
   [ -f "$OUT/$f.png" ] || continue
-  convert "$OUT/$f.png" -resize 360x -quality 70 "$OUT/$f-small.jpg"
   echo "=== PREVIEW $f ==="
-  base64 -w0 "$OUT/$f-small.jpg"
+  base64 -w0 "$OUT/$f.png"
   echo
 done
