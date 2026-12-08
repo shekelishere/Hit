@@ -207,7 +207,7 @@ private fun RecommendCard(vm: AlphaViewModel) {
             Text("Alpha recommends deleting", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(formatBytes(vm.recommendedBytes), fontSize = 40.sp, fontWeight = FontWeight.Bold)
             Text(
-                "${vm.recommendedCount} extra copies, similar shots, old screenshots and leftover files. Your best photo in each set is always kept.",
+                "${plural(vm.recommendedCount, "item")}: extra copies, similar shots, old screenshots and leftover files. Your best photo in each set is always kept.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -241,8 +241,8 @@ private fun CategoryList(results: List<CategoryResult>, open: (CategoryKind) -> 
             if (index > 0) HorizontalDivider(Modifier.padding(start = 52.dp, top = 12.dp, bottom = 12.dp))
             val subtitle = when {
                 result.itemCount == 0 -> "None found"
-                result.kind.grouped -> "${result.groups.size} sets · ${formatBytes(result.totalSize)}"
-                else -> "${result.itemCount} items · ${formatBytes(result.totalSize)}"
+                result.kind.grouped -> "${plural(result.groups.size, "set")} · ${formatBytes(result.totalSize)}"
+                else -> "${plural(result.itemCount, "item")} · ${formatBytes(result.totalSize)}"
             }
             val trailing = when {
                 result.recommendedSize > 0 -> formatBytes(result.recommendedSize)
@@ -278,7 +278,7 @@ private fun AppsCard(vm: AlphaViewModel, actions: HomeActions) {
             when {
                 vm.apps == null -> "Checking your apps…"
                 unused.isEmpty() -> "You use all your apps"
-                else -> "${unused.size} apps not opened in 30+ days"
+                else -> "${plural(unused.size, "app")} not opened in 30+ days"
             },
             unused.sumOf { it.sizeBytes }.takeIf { it > 0 }?.let(::formatBytes),
             MaterialTheme.colorScheme.primary,
@@ -330,3 +330,5 @@ fun NoteCard(icon: ImageVector, title: String, text: String, button: String, onC
         }
     }
 }
+
+private fun plural(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"

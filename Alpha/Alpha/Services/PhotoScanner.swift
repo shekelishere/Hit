@@ -16,6 +16,8 @@ final class PhotoScanner {
     static let similarTimeWindow: TimeInterval = 90
     /// Max differing bits (out of 64) for two photos to count as similar.
     static let similarMaxDistance = 10
+    /// Max differing bits for two photos to count as copies of each other.
+    static let duplicateMaxDistance = 3
 
     private let imageManager = PHImageManager()
     private let batchSize = 150
@@ -169,37 +171,57 @@ final class PhotoScanner {
     }
 
     private func findDuplicates(_ photos: [(asset: PHAsset, print: Fingerprint)]) -> [[PHAsset]] {
-        struct Key: Hashable {
-            let hash: UInt64
-            let aspect: Int
-        }
-        var buckets: [Key: [(asset: PHAsset, print: Fingerprint)]] = [:]
-        for photo in photos {
-            // Nearly flat images (all black, all white) hash to almost nothing
-            // and would match each other; leave them out.
-            let bits = photo.print.hash.nonzeroBitCount
-            guard bits >= 3, bits <= 61 else { continue }
-            let aspect = Int((Double(photo.asset.pixelWidth) / Double(max(photo.asset.pixelHeight, 1)) * 100).rounded())
-            buckets[Key(hash: photo.print.hash, aspect: aspect), default: []].append(photo)
+        // Nearly flat images (all black, all white) hash to almost nothing
+        // and would match each other; leave them out.
+        let list = photos.filter { (3...61).contains($0.print.hash.nonzeroBitCount) }
+        let aspects = list.map {
+            Int((Double($0.asset.pixelWidth) / Double(max($0.asset.pixelHeight, 1)) * 100).rounded())
         }
 
-        var sets: [[PHAsset]] = []
-        for bucket in buckets.values where bucket.count > 1 {
-            // Split the bucket where brightness jumps, so look-alike but
-            // different pictures don't end up together.
-            let sorted = bucket.sorted { $0.print.luma < $1.print.luma }
-            var current = [sorted[0]]
-            for photo in sorted.dropFirst() {
-                if photo.print.luma - current.last!.print.luma <= 6 {
-                    current.append(photo)
-                } else {
-                    if current.count > 1 { sets.append(current.map(\.asset)) }
-                    current = [photo]
+        var parent = Array(list.indices)
+        func root(_ x: Int) -> Int {
+            var r = x
+            while parent[r] != r {
+                parent[r] = parent[parent[r]]
+                r = parent[r]
+            }
+            return r
+        }
+
+        // Copies of a photo (resized, re-saved) can differ by a few bits. Two hashes
+        // within 3 bits of each other always share one of their four 16-bit quarters,
+        // so only photos sharing a quarter need comparing.
+        var buckets: [UInt64: [Int]] = [:]
+        for (i, photo) in list.enumerated() {
+            for quarter in 0..<4 {
+                let key = (UInt64(quarter) << 16) | ((photo.print.hash >> (UInt64(quarter) * 16)) & 0xFFFF)
+                buckets[key, default: []].append(i)
+            }
+        }
+        for bucket in buckets.values where bucket.count >= 2 && bucket.count <= 3000 {
+            for x in 0..<bucket.count {
+                for y in (x + 1)..<bucket.count {
+                    let i = bucket[x]
+                    let j = bucket[y]
+                    if (list[i].print.hash ^ list[j].print.hash).nonzeroBitCount <= Self.duplicateMaxDistance,
+                       abs(list[i].print.luma - list[j].print.luma) <= 8,
+                       abs(aspects[i] - aspects[j]) <= 2 {
+                        let (ri, rj) = (root(i), root(j))
+                        parent[ri] = rj
+                    }
                 }
             }
-            if current.count > 1 { sets.append(current.map(\.asset)) }
         }
-        return sets.sorted { ($0.first?.creationDate ?? .distantPast) > ($1.first?.creationDate ?? .distantPast) }
+
+        var sets: [Int: [PHAsset]] = [:]
+        for i in list.indices {
+            sets[root(i), default: []].append(list[i].asset)
+        }
+        return sets.values
+            .filter { $0.count > 1 }
+            .sorted {
+                ($0.compactMap(\.creationDate).max() ?? .distantPast) > ($1.compactMap(\.creationDate).max() ?? .distantPast)
+            }
     }
 
     /// Photos must already be sorted oldest first.

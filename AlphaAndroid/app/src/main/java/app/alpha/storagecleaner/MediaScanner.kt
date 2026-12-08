@@ -26,6 +26,7 @@ class MediaScanner(context: Context) {
         val OLD_DOWNLOAD_MS = TimeUnit.DAYS.toMillis(90)
         val SIMILAR_WINDOW_MS = TimeUnit.SECONDS.toMillis(90)
         const val SIMILAR_MAX_DISTANCE = 10
+        const val DUPLICATE_MAX_DISTANCE = 3
         private const val APK_MIME = "application/vnd.android.package-archive"
     }
 
@@ -199,36 +200,53 @@ class MediaScanner(context: Context) {
     }
 
     private fun findDuplicates(photos: List<Printed>): List<List<MediaItem>> {
-        data class Key(val hash: Long, val aspect: Int)
+        // Nearly flat images (all black, all white) hash to almost nothing
+        // and would match each other; leave them out.
+        val list = photos.filter { java.lang.Long.bitCount(it.print.hash) in 3..61 }
+        val aspects = list.map { (it.item.width.toDouble() / it.item.height.coerceAtLeast(1) * 100).toInt() }
 
-        val buckets = photos
-            .filter {
-                // Nearly flat images (all black, all white) hash to almost nothing
-                // and would match each other; leave them out.
-                java.lang.Long.bitCount(it.print.hash) in 3..61
+        val parent = IntArray(list.size) { it }
+        fun root(x: Int): Int {
+            var r = x
+            while (parent[r] != r) {
+                parent[r] = parent[parent[r]]
+                r = parent[r]
             }
-            .groupBy {
-                val aspect = (it.item.width.toDouble() / it.item.height.coerceAtLeast(1) * 100).toInt()
-                Key(it.print.hash, aspect)
-            }
+            return r
+        }
 
-        val sets = mutableListOf<List<MediaItem>>()
+        // Copies of a photo (resized, re-saved) can differ by a few bits. Two hashes
+        // within 3 bits of each other always share one of their four 16-bit quarters,
+        // so only photos sharing a quarter need comparing.
+        val buckets = HashMap<Long, MutableList<Int>>()
+        list.forEachIndexed { i, photo ->
+            for (quarter in 0 until 4) {
+                val key = (quarter.toLong() shl 16) or ((photo.print.hash ushr (quarter * 16)) and 0xFFFF)
+                buckets.getOrPut(key) { mutableListOf() } += i
+            }
+        }
         for (bucket in buckets.values) {
-            if (bucket.size < 2) continue
-            // Split where brightness jumps, so look-alike but different pictures stay apart.
-            val sorted = bucket.sortedBy { it.print.luma }
-            var current = mutableListOf(sorted.first())
-            for (photo in sorted.drop(1)) {
-                if (photo.print.luma - current.last().print.luma <= 6) {
-                    current += photo
-                } else {
-                    if (current.size > 1) sets += current.map { it.item }
-                    current = mutableListOf(photo)
+            if (bucket.size < 2 || bucket.size > 3000) continue
+            for (x in bucket.indices) {
+                for (y in x + 1 until bucket.size) {
+                    val i = bucket[x]
+                    val j = bucket[y]
+                    if (ImageHasher.distance(list[i].print.hash, list[j].print.hash) <= DUPLICATE_MAX_DISTANCE &&
+                        kotlin.math.abs(list[i].print.luma - list[j].print.luma) <= 8 &&
+                        kotlin.math.abs(aspects[i] - aspects[j]) <= 2
+                    ) {
+                        parent[root(i)] = root(j)
+                    }
                 }
             }
-            if (current.size > 1) sets += current.map { it.item }
         }
-        return sets.sortedByDescending { set -> set.maxOf { it.dateMillis } }
+
+        return list.indices
+            .groupBy(::root)
+            .values
+            .filter { it.size > 1 }
+            .map { set -> set.map { list[it].item } }
+            .sortedByDescending { set -> set.maxOf { it.dateMillis } }
     }
 
     /** Photos must be sorted oldest first. */
