@@ -81,7 +81,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release delete alpha-android-latest --cleanup-tag --yes || true
+          # The tag goes on the default branch: GitHub won't let the workflow
+          # token tag a commit that adds workflow files. The APK is attached
+          # as a file, so where the tag points doesn't matter.
           gh release create alpha-android-latest Alpha.apk \
-            --target "$GITHUB_SHA" --prerelease \
+            --target "${{ github.event.repository.default_branch }}" --prerelease \
             --title "Alpha for Android (latest build)" \
-            --notes "Open this page on your Android phone, tap **Alpha.apk** to download it, then open the file to install. Android will ask you to allow installing apps from your browser the first time."
+            --notes "Built from commit ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}. Open this page on your Android phone, tap **Alpha.apk** to download it, then open the file to install. Android will ask you to allow installing apps from your browser the first time."
