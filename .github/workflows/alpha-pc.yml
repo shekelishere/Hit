@@ -1,0 +1,71 @@
+# Builds Alpha for Windows (Alpha.exe), runs it on a Windows machine with test
+# files, and (on push) publishes it as the "alpha-pc-latest" release.
+name: alpha-pc
+on:
+  push:
+    paths: ['AlphaPC/**', '.github/workflows/alpha-pc.yml']
+  pull_request:
+    paths: ['AlphaPC/**', '.github/workflows/alpha-pc.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: AlphaPC
+    steps:
+      - name: checkout repository
+        uses: actions/checkout@v6
+      - name: setup python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: install
+        run: pip install -r requirements.txt pyinstaller pytest
+      - name: test
+        run: python -m pytest -q tests
+      - name: build exe
+        run: pyinstaller --noconfirm --onefile --windowed --name Alpha --icon assets/alpha.ico --add-data "assets;assets" alpha_main.py
+      - name: run on windows
+        shell: pwsh
+        run: |
+          python ci/make-test-files.py
+          Start-Process -FilePath dist\Alpha.exe -ArgumentList '--selftest', "$PWD\selftest" -Wait
+          Get-Content selftest\report.txt
+          Get-ChildItem selftest
+          # Previews in the log, for reviewers who can't download artifacts.
+          foreach ($f in 'home', 'duplicates') {
+            "=== PREVIEW $f ==="
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\selftest\$f.png"))
+          }
+      - name: upload exe
+        uses: actions/upload-artifact@v7
+        with:
+          name: Alpha-windows
+          path: |
+            AlphaPC/dist/Alpha.exe
+            AlphaPC/selftest/
+
+  publish:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: download exe
+        uses: actions/download-artifact@v7
+        with:
+          name: Alpha-windows
+      - name: publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release delete alpha-pc-latest --cleanup-tag --yes || true
+          # Tag on the default branch: the workflow token can't tag commits that add workflow files.
+          gh release create alpha-pc-latest dist/Alpha.exe \
+            --target "${{ github.event.repository.default_branch }}" --prerelease \
+            --title "Alpha for PC (latest build)" \
+            --notes "Built from commit ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}. Download **Alpha.exe** and double-click it. Windows 10 and 11. If Windows says it protected your PC, click **More info** then **Run anyway** (the app isn't code-signed)."

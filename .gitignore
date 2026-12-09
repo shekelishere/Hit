@@ -48,3 +48,12 @@ xcuserdata/
 DerivedData/
 AlphaAndroid/ci-out/
 local.properties
+
+# python (Alpha PC)
+
+__pycache__/
+.pytest_cache/
+AlphaPC/dist/
+AlphaPC/build/
+AlphaPC/selftest/
+*.spec
