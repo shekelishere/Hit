@@ -348,6 +348,10 @@ class HomePage(QWidget):
             footer.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.col.addWidget(footer)
         self.col.addStretch(1)
+        # Lay out now, so the new widgets never show for a frame at their default sizes.
+        self.col.activate()
+        self.content.adjustSize()
+        self.content.parentWidget().adjustSize()
 
     def drives_card(self) -> QWidget:
         card = Card(spacing=18)
@@ -955,15 +959,20 @@ def self_test(out_dir: str) -> int:
     size, count = recommended_total(win.categories)
     lines.append(f"Recommended: {count} items, {format_bytes(size)}")
     lines.append(f"Installed programs: {len(system.installed_apps())}")
+    def settle() -> None:
+        for _ in range(10):
+            app.processEvents()
+            time.sleep(0.02)
+
     win.home.refresh()
-    app.processEvents()
+    settle()
     win.grab().save(str(out / "home.png"))
     for key in ("duplicates", "junk"):
         win.open_category(key)
-        app.processEvents()
+        settle()
         win.grab().save(str(out / f"{key}.png"))
     win.show_page(win.tips_page)
-    app.processEvents()
+    settle()
     win.grab().save(str(out / "tips.png"))
     (out / "report.txt").write_text("\n".join(lines), encoding="utf-8")
     return 0
