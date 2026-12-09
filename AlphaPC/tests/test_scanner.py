@@ -22,6 +22,13 @@ def write(path, data=b"", size=None, age_days=0):
     return path
 
 
+@pytest.fixture(autouse=True)
+def small_limits(monkeypatch):
+    # Windows doesn't create sparse files, so keep the test files small.
+    monkeypatch.setattr(scanner, "LARGE_FILE_SIZE", 8 * MB)
+    monkeypatch.setattr(scanner, "OLD_DOWNLOAD_SIZE", 5 * MB)
+
+
 @pytest.fixture
 def home(tmp_path):
     docs, downloads, pics = tmp_path / "Documents", tmp_path / "Downloads", tmp_path / "Pictures"
@@ -36,11 +43,11 @@ def home(tmp_path):
 
     write(downloads / "setup_game.exe", os.urandom(1000), age_days=30)
     write(downloads / "new_setup.msi", os.urandom(1000), age_days=1)
-    write(downloads / "movie.mkv", os.urandom(100), size=60 * MB, age_days=120)
-    write(downloads / "fresh.zip", os.urandom(100), size=60 * MB, age_days=2)
-    write(docs / "backup.vhd", size=600 * MB, age_days=3)
-    write(docs / ".hidden" / "ignored.bin", size=600 * MB)
-    write(docs / "node_modules" / "ignored.bin", size=600 * MB)
+    write(downloads / "movie.mkv", os.urandom(100), size=6 * MB, age_days=120)
+    write(downloads / "fresh.zip", os.urandom(100), size=6 * MB, age_days=2)
+    write(docs / "backup.vhd", size=9 * MB, age_days=3)
+    write(docs / ".hidden" / "ignored.bin", size=9 * MB)
+    write(docs / "node_modules" / "ignored.bin", size=9 * MB)
 
     cache = tmp_path / "cache"
     write(cache / "a" / "old.tmp", os.urandom(5000), age_days=3)
@@ -98,7 +105,7 @@ def test_recommended_total_counts_each_file_once(home):
     categories = list(run_scan(home).values())
     size, count = recommended_total(categories)
     assert count == 2 + 1 + 1 + 1  # two duplicate copies, one installer, one download, cache
-    assert size == 2 * 2 * MB + 1000 + 60 * MB + 5000
+    assert size == 2 * 2 * MB + 1000 + 6 * MB + 5000
 
 
 def test_deleting_cleans_junk_and_recycles_user_files(home, monkeypatch):

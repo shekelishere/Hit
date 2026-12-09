@@ -204,7 +204,6 @@ class _File:
     path: str
     size: int
     mtime: float
-    ident: tuple[int, int]
 
 
 def _partial_hash(path: str, size: int) -> bytes | None:
@@ -318,7 +317,6 @@ class Scanner:
 
     def _walk_user_folders(self) -> list[_File]:
         files: list[_File] = []
-        seen: set[tuple[int, int]] = set()
         count = 0
         stack = [str(f) for f in reversed(self.folders)]  # walk folders in the given order
         while stack:
@@ -344,11 +342,7 @@ class Scanner:
                     continue
                 if system.is_cloud_only(st):
                     continue
-                ident = (st.st_dev, st.st_ino)
-                if st.st_ino and ident in seen:
-                    continue  # hard link to a file already counted
-                seen.add(ident)
-                files.append(_File(entry.path, st.st_size, st.st_mtime, ident))
+                files.append(_File(entry.path, st.st_size, st.st_mtime))
                 count += 1
                 if count % 500 == 0:
                     self.progress(0.15 + 0.15 * min(count / 50000, 1), f"Looked at {count:,} files…")
@@ -359,7 +353,8 @@ class Scanner:
         for f in files:
             if f.size >= DUPLICATE_MIN_SIZE:
                 by_size[f.size].append(f)
-        candidates = [group for group in by_size.values() if len(group) > 1]
+        candidates = [self._without_hard_links(group) for group in by_size.values() if len(group) > 1]
+        candidates = [group for group in candidates if len(group) > 1]
 
         total_bytes = sum(f.size for group in candidates for f in group) or 1
         done_bytes = 0
@@ -405,6 +400,26 @@ class Scanner:
             "outside Downloads) and marks the rest. Marked files go to the Recycle Bin.",
             to_recycle_bin=True, items=items,
         )
+
+    @staticmethod
+    def _without_hard_links(group: list[_File]) -> list[_File]:
+        """Hard links are one file under two names: deleting one frees nothing.
+
+        Needs a full stat: on Windows, os.scandir reports every file ID as 0.
+        """
+        seen: set[tuple[int, int]] = set()
+        unique = []
+        for f in group:
+            try:
+                st = os.stat(f.path)
+            except OSError:
+                continue
+            ident = (st.st_dev, st.st_ino)
+            if st.st_ino and ident in seen:
+                continue
+            seen.add(ident)
+            unique.append(f)
+        return unique
 
     def _in_downloads(self, f: _File) -> bool:
         try:
