@@ -1,0 +1,10 @@
+{
+  "name": "rehovot-14",
+  "private": true,
+  "description": "Live tracker for bus line 14 in Rehovot",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "test": "node --test test/engine.test.mjs",
+    "test:page": "node tools/build.mjs && node --test test/page.test.mjs"
+  }
+}

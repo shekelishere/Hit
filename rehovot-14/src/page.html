@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bus 14, Rehovot</title>
+<meta name="description" content="Where bus 14 is right now, and how many minutes until it reaches your stop in Rehovot.">
+<meta name="theme-color" content="#12402B">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src https://open-bus-stride-api.hasadna.org.il">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%2312402B'/%3E%3Cpath d='M8 12.5 12 10v12M22 22V10l-6 8h8.5' fill='none' stroke='%23FF8A1F' stroke-width='3'/%3E%3C/svg%3E">
+<script>
+try { const t = localStorage.getItem("line14.theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch {}
+</script>
+<style>/*{{style}}*/</style>
+</head>
+<body>
+<main>
+  <section class="field" aria-labelledby="title">
+    <h1 id="title">Bus 14, Rehovot</h1>
+
+    <fieldset class="ways">
+      <legend class="hidden">Which way round the loop</legend>
+      <label><input type="radio" name="way" value="0"><span class="way"><b><bdi lang="he" dir="rtl">14</bdi></b><span data-way="0"></span></span></label>
+      <label><input type="radio" name="way" value="1"><span class="way"><b><bdi lang="he" dir="rtl">14א</bdi></b><span data-way="1"></span></span></label>
+    </fieldset>
+
+    <div class="here">
+      <h2 id="stop-name"></h2>
+      <p id="stop-more"></p>
+      <button type="button" id="change">Change stop</button>
+    </div>
+
+    <div class="dial">
+      <svg id="dial" viewBox="0 0 400 400" aria-hidden="true"></svg>
+      <p class="wait" id="minutes"></p>
+    </div>
+
+    <div class="news">
+      <p class="lead" id="lead"></p>
+      <p id="detail"></p>
+      <p class="fresh"><span id="fresh"></span> <button type="button" id="refresh">Check again</button></p>
+    </div>
+    <p class="hidden" role="status" id="say"></p>
+    <noscript><p>This page needs JavaScript to follow the buses.</p></noscript>
+  </section>
+
+  <div class="rest">
+    <section class="map" aria-labelledby="map-title">
+      <div class="bar">
+        <h2 id="map-title">Street map</h2>
+        <div class="choices" role="group" aria-label="What the map shows">
+          <button type="button" data-view="loop">Whole loop</button>
+          <button type="button" data-view="stop">My stop</button>
+          <button type="button" data-view="bus">Next bus</button>
+        </div>
+      </div>
+      <div class="sheet" id="sheet" tabindex="0" role="group" aria-label="Map of the line" aria-describedby="map-help">
+        <svg id="map" aria-hidden="true"></svg>
+        <div class="zoom">
+          <button type="button" id="closer" aria-label="Zoom in"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg></button>
+          <button type="button" id="wider" aria-label="Zoom out"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14"/></svg></button>
+        </div>
+      </div>
+      <div class="picked" id="picked" hidden>
+        <p id="picked-name" class="names" role="status"></p>
+        <button type="button" id="picked-use">Make this my stop</button>
+      </div>
+      <p class="small" id="map-help">Choose a stop on the map to see its name. With a keyboard, the arrow keys move the map and + and - zoom.</p>
+    </section>
+
+    <section class="trip" aria-labelledby="trip-title">
+      <h2 id="trip-title">Next bus, stop by stop</h2>
+      <p class="small" id="trip-note"></p>
+      <ol id="stops"></ol>
+      <button type="button" id="all-stops" aria-expanded="false" aria-controls="stops"></button>
+    </section>
+
+    <section class="times" aria-labelledby="times-title">
+      <h2 id="times-title">Timetable at this stop</h2>
+      <div class="choices" id="days" role="group" aria-label="Day"></div>
+      <dl id="hours"></dl>
+      <p class="small" id="times-note"></p>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <fieldset class="theme">
+    <legend>Colours</legend>
+    <label><input type="radio" name="theme" value="" checked><span>Same as device</span></label>
+    <label><input type="radio" name="theme" value="light"><span>Light</span></label>
+    <label><input type="radio" name="theme" value="dark"><span>Dark</span></label>
+  </fieldset>
+  <div class="sources">
+    <p>Bus positions: Israel's Ministry of Transport, through the <a href="https://open-bus-stride-api.hasadna.org.il/docs">Open Bus Stride API</a> run by <a href="https://www.hasadna.org.il/">Hasadna</a>. Route and timetable: Ministry of Transport, <span id="feed-date"></span>.</p>
+    <p>Streets: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, Overture Maps Foundation. This page is not run by Egged or the ministry.</p>
+  </div>
+</footer>
+
+<dialog id="picker" aria-labelledby="picker-title">
+  <div class="picker-head">
+    <h2 id="picker-title">Choose your stop</h2>
+    <button type="button" id="picker-close">Close</button>
+  </div>
+  <div class="picker-find">
+    <label for="find">Street, place or stop number</label>
+    <input id="find" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    <button type="button" id="near">Sort by distance from me</button>
+    <p class="small" id="near-note" role="status"></p>
+  </div>
+  <div id="results"></div>
+</dialog>
+
+<script type="application/json" id="route-data">{{route}}</script>
+<script type="application/json" id="street-data">{{streets}}</script>
+<script>/*{{script}}*/</script>
+</body>
+</html>
