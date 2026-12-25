@@ -2,7 +2,7 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const data = JSON.parse($("route-data").textContent), streets = JSON.parse($("street-data").textContent);
-  const route = Engine.loadRoute(data);
+  const route = Engine.loadRoute(data, JSON.parse($("pace-data").textContent));
   const { clock, wall, addDays, weekday } = Engine;
   const now = () => Date.now() / 1000;
   const EVERY = 30; // seconds between looks at the feed; positions arrive about once a minute
@@ -230,7 +230,8 @@
 
   function draw() {
     const t = now(), works = feed.state === "ok" && feed.of === dir;
-    const known = feed.of === dir ? buses : [];
+    // positions keep ageing while the feed is unreachable
+    const known = feed.of === dir ? buses.filter((b) => t - b.seenAt < 2400).map((b) => ({ ...b, stale: t - b.seenAt > Engine.STALE })) : [];
     list = Engine.arrivals(dir, stop, known, t, live, works);
     const next = list[0], followed = next?.kind === "live" ? next.bus : null;
 
@@ -489,7 +490,7 @@
   addEventListener("hashchange", () => { restore(); drawChoice(); poll(); });
 
   const [y, m, d] = data.feedDate.split("-");
-  setText($("feed-date"), `${+d} ${["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][m - 1]} ${y}`);
+  setText($("feed-date"), `${+d} ${["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][m - 1]} ${y}${wall(now()).date > data.validTo ? ", which may be out of date by now" : ""}`);
 
   restore();
   drawChoice();

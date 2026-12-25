@@ -92,7 +92,7 @@ try { const t = localStorage.getItem("line14.theme"); if (t === "light" || t ===
     <label><input type="radio" name="theme" value="dark"><span>Dark</span></label>
   </fieldset>
   <div class="sources">
-    <p>Bus positions: Israel's Ministry of Transport, through the <a href="https://open-bus-stride-api.hasadna.org.il/docs">Open Bus Stride API</a> run by <a href="https://www.hasadna.org.il/">Hasadna</a>. Route and timetable: Ministry of Transport, <span id="feed-date"></span>.</p>
+    <p>Bus positions: Israel's Ministry of Transport, through the <a href="https://open-bus-stride-api.hasadna.org.il/docs">Open Bus Stride API</a> run by <a href="https://www.hasadna.org.il/">Hasadna</a>. Route and timetable: Ministry of Transport, <span id="feed-date"></span>. Travel times between stops are measured from past trips.</p>
     <p>Streets: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, Overture Maps Foundation. This page is not run by Egged or the ministry.</p>
   </div>
 </footer>
@@ -112,6 +112,7 @@ try { const t = localStorage.getItem("line14.theme"); if (t === "light" || t ===
 </dialog>
 
 <script type="application/json" id="route-data">{{route}}</script>
+<script type="application/json" id="pace-data">{{pace}}</script>
 <script type="application/json" id="street-data">{{streets}}</script>
 <script>/*{{script}}*/</script>
 </body>

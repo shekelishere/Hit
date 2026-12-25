@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Engine, route, rowsFor, truth } from "./simulate.mjs";
+import { Engine, route, routeData, rowsFor, truth } from "./simulate.mjs";
 
 const [ccw, cw] = route;
 const at = (iso) => Date.parse(iso) / 1000;
@@ -104,7 +104,7 @@ test("a position that is two minutes old still gives the right arrival time", ()
   const [bus] = Engine.readBuses(ccw, rows, seen + 120);
   near(Engine.reaches(ccw, bus, stop.d, seen + 120), start + stop.p, 20);
   near(Engine.estimate(ccw, bus, seen + 120), truth(ccw, start, seen + 120), 90);
-  assert.ok(Engine.estimate(ccw, bus, seen + 3000) < truth(ccw, start, seen + 300), "a silent bus must not sail on");
+  assert.ok(Engine.estimate(ccw, bus, seen + 3000) < truth(ccw, start, seen + Engine.STALE + 60), "a silent bus must not sail on");
 });
 
 test("the arrivals list tells live, waiting, timetable and silent buses apart", () => {
@@ -164,4 +164,15 @@ test("broken rows are ignored instead of breaking the page", () => {
   const rows = [{}, { lat: 31.9, lon: null }, { lat: 31.9, lon: 34.8, recorded_at_time: "nonsense", siri_ride__scheduled_start_time: null }];
   assert.doesNotThrow(() => Engine.readBuses(ccw, rows, now));
   assert.equal(Engine.readBuses(ccw, [], now).length, 0);
+});
+
+test("measured travel times replace the timetable's, unless the stops have changed", () => {
+  const codes = ccw.stops.map((s) => s.code), seconds = codes.map((_, i) => i * 100);
+  const sides = { [ccw.side]: { codes, seconds, leaves: 30, week: Array(24).fill(1.5), friday: Array(24).fill(1) } };
+  const measured = Engine.loadRoute(routeData, { sides }).find((d) => d.side === ccw.side), stop = measured.stops[10];
+  const thursday = at("2026-12-24T08:00:00Z"), friday = at("2026-12-25T08:00:00Z"), bus = { waiting: true, start: thursday };
+  near(Engine.reaches(measured, bus, stop.d, thursday), thursday + 30 + 1500, 1);
+  near(Engine.reaches(measured, { ...bus, start: friday }, stop.d, friday), friday + 30 + 1000, 1);
+  sides[ccw.side].codes = codes.slice(1);
+  assert.equal(Engine.loadRoute(routeData, { sides }).find((d) => d.side === ccw.side).stops[10].p, ccw.stops[10].p);
 });

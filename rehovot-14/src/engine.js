@@ -4,7 +4,7 @@ const Engine = (() => {
   const ZONE = "Asia/Jerusalem";
   const PER_LAT = 110900;
   const OFF_ROUTE = 90; // metres from the route before a position stops counting as on it
-  const STALE = 300; // seconds without a new position before we stop trusting a bus
+  const STALE = 420; // seconds without a new position before we stop trusting a bus
 
   const wallFormat = new Intl.DateTimeFormat("en-CA", {
     timeZone: ZONE, hourCycle: "h23",
@@ -66,7 +66,8 @@ const Engine = (() => {
     return out.map((x) => x * stretch);
   }
 
-  function loadRoute(data) {
+  /* `pace` holds measured travel times. Without it, or if the stops have changed, the timetable is used. */
+  function loadRoute(data, pace) {
     return data.directions.map((raw) => {
       const pts = [];
       let lat = 0, lon = 0, d = 0;
@@ -85,14 +86,21 @@ const Engine = (() => {
         ({ index, code, he, en: en || he, lat: sLat, lon: sLon, d: Math.min(sD, d), t: sT }));
       stops[stops.length - 1].d = d;
       const stopD = stops.map((s) => s.d);
-      const pace = smooth(stopD, stops.map((s) => s.t));
-      stops.forEach((s, i) => { s.p = pace[i]; });
+      const real = pace?.sides[raw.side], measured = real?.codes.join() === stops.map((s) => s.code).join() ? real : null;
+      const takes = measured?.seconds ?? smooth(stopD, stops.map((s) => s.t));
+      stops.forEach((s, i) => { s.p = takes[i]; });
       return {
         sign: raw.sign, side: raw.side, lineRef: raw.lineRef, clockwise: raw.clockwise, week: raw.week,
         pts, stops, plane, length: d, duration: stops[stops.length - 1].t,
         /* Seconds a bus normally needs from the start of the loop to distance x, and the reverse. */
-        timeAt: (x) => interpolate(stopD, pace, x),
-        distanceAt: (s) => interpolate(pace, stopD, s),
+        leaves: measured?.leaves ?? 0,
+        /* How much slower than usual the traffic is at this hour. */
+        traffic(now) {
+          const { date, seconds } = wall(now), hour = Math.floor(seconds / 3600);
+          return measured?.[weekday(date) === 5 ? "friday" : "week"][hour] ?? 1;
+        },
+        timeAt: (x) => interpolate(stopD, takes, x),
+        distanceAt: (s) => interpolate(takes, stopD, s),
       };
     });
   }
@@ -201,16 +209,16 @@ const Engine = (() => {
 
   /* When this bus reaches a point on the loop, or null if it has already gone by. */
   function reaches(dir, bus, d, now) {
-    if (bus.waiting) return Math.max(bus.start, now) + dir.timeAt(d);
+    if (bus.waiting) return Math.max(bus.start + dir.leaves, now) + dir.timeAt(d) * dir.traffic(now);
     if (bus.finished || bus.d > d + 25) return null;
-    return bus.seenAt + dir.timeAt(d) - dir.timeAt(bus.d);
+    return bus.seenAt + (dir.timeAt(d) - dir.timeAt(bus.d)) * dir.traffic(now);
   }
 
   /* Where the bus most likely is right now: its last position plus the time since, at normal pace.
      Capped, so a silent bus stops instead of sailing on. */
   function estimate(dir, bus, now) {
     if (bus.waiting) return 0;
-    const ahead = Math.max(0, Math.min(now - bus.seenAt, 180));
+    const ahead = Math.max(0, Math.min(now - bus.seenAt, STALE)) / dir.traffic(now);
     return Math.min(dir.length, dir.distanceAt(dir.timeAt(bus.d) + ahead));
   }
 

@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { availableParallelism } from "node:os";
 import { after, before, describe, test } from "node:test";
-import { Engine, route, rowsFor, truth } from "./simulate.mjs";
+import { Engine, measuredRoute as route, rowsFor } from "./simulate.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const built = new URL("../index.html", import.meta.url);
@@ -76,7 +76,7 @@ test("live: the minutes match where the bus really is, and count down", async ()
   const real = start + dir.timeAt(stop.d) / PACE;
   assert.match(await app.text("#minutes"), /Live/);
   assert.ok(Math.abs(await minutesShown(app) - (real - now) / 60) < 1.6, `${await minutesShown(app)} min shown, ${((real - now) / 60).toFixed(1)} real`);
-  assert.match(await app.text("#lead"), /^Arrives at 09:0\d$/);
+  assert.match(await app.text("#lead"), /^Arrives at 09:[01]\d$/);
   assert.match(await app.text("#detail"), /stops? before yours\. The timetable says 09:02\./);
   assert.match(await app.text("#fresh"), /^Position sent \d+ s ago\.$/);
   assert.equal(await app.page.locator("#dial .bus.next").count(), 1);
@@ -107,14 +107,14 @@ test("after the first look only the newest positions are fetched, and a hidden t
 const states = [
   ["waiting to leave", { at: "2026-12-24 09:08", hash: "#14-34576" }, /Timetable/, /^Due at 09:1\d$/, /waiting at Weisgal Center and leaves at 09:10/, /1 bus of this line on the road/],
   ["not left yet", { at: "2026-12-24 08:57", hash: "#14-36411" }, /Timetable/, /by the timetable$/, /leaves Weisgal Center at 09:10\. Once it sets off/, /on the road/],
-  ["bus went silent", { scenario: "silent" }, /Estimate/, /^Expected about 09:0\d$/, /stopped sending its position 8 min ago near/, /No bus of this line is sending/],
+  ["bus went silent", { scenario: "silent" }, /Estimate/, /^Expected about 09:[01]\d$/, /stopped sending its position 8 min ago near/, /No bus of this line is sending/],
   ["bus never seen", { scenario: "empty" }, /Timetable/, /^Due at 09:02 by the timetable$/, /not sending its position\. It may be late, or not running/, /No bus of this line is sending/],
   ["feed down", { scenario: "down" }, /Timetable/, /^Due at 09:02 by the timetable$/, /was due to leave Weisgal Center at 08:40/, /^Live positions are not loading\. These times are from the timetable\. Next try in \d+ s\.$/],
   ["feed slow", { scenario: "hang" }, /Timetable/, /^Due at 09:02 by the timetable$/, /Weisgal Center at 08:40/, /Looking for the buses/],
   ["before the first bus", { at: "2026-12-24 04:45", scenario: "empty" }, /06:32\s+first bus today/, /^Due at 06:32 by the timetable$/, /leaves Weisgal Center at 06:10/, /Checked at 04:45/],
   ["after the last bus", { at: "2026-12-24 23:58", scenario: "empty" }, /Friday\s+07:02\s+first bus/, /^No more buses today$/, /first one on Friday, tomorrow, is at 07:02/, /^Checked at 23:58\.$/],
   ["Saturday", { at: "2026-12-26 11:00", scenario: "empty" }, /Sunday\s+06:32\s+first bus/, /^No buses today, Saturday$/, /first one on Sunday, tomorrow, is at 06:32/, /^Checked at 11:00\.$/],
-  ["last bus of the day", { at: "2026-12-24 22:50" }, /last bus today/, /^Arrives at 23:0\d$/, /This is the last bus today/, /Position sent/],
+  ["last bus of the day", { at: "2026-12-24 23:10" }, /last bus today/, /^Arrives at 23:[01]\d$/, /This is the last bus today/, /Position sent/],
 ];
 for (const [name, setup, centre, lead, detail, fresh] of states) {
   test(`state: ${name}`, async () => {
@@ -138,13 +138,15 @@ test("when the feed comes back, so do the live buses", async () => {
 
 test("offline: says so, then recovers without a reload", async () => {
   const app = await open();
+  app.world.scenario = "down"; // the fake feed would still answer
   await app.context.setOffline(true);
   await app.pass(1100);
   assert.match(await app.text("#fresh"), /^You are offline\. This uses the position sent \d+ s ago\. Live positions return/);
   assert.match(await app.text("#minutes"), /Live/, "a fresh position is still worth using");
-  await app.pass(360_000);
+  await app.pass(480_000);
   assert.doesNotMatch(await app.text("#minutes"), /Live/, "an old one is not");
   assert.doesNotMatch(await app.text("#detail"), /stopped sending/, "the bus is not to blame");
+  app.world.scenario = "live";
   await app.context.setOffline(false);
   await app.pass(1100);
   assert.match(await app.text("#fresh"), /^(Position sent|Checked at)/);
@@ -385,7 +387,7 @@ test("it also works opened straight from disk", async () => {
   await page.route(`${API}**`, (r) => r.fulfill({ status: 503, body: "" }));
   await page.goto(built.href);
   assert.notEqual(await page.locator("#lead").innerText(), "");
-  assert.equal(await page.locator("#dial .full path:not(.pulp)").count(), 10);
+  assert.equal(await page.locator("#dial .full path:not(.pulp)").count(), 12);
   assert.deepEqual(errors, []);
   await context.close();
 });

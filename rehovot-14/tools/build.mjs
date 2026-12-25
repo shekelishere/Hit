@@ -13,6 +13,7 @@ const json = (name) => JSON.stringify(JSON.parse(read(name))).replaceAll("</", "
 const parts = {
   "/*{{style}}*/": fonts.join("\n") + "\n" + read("src/style.css"),
   "{{route}}": json("src/data/route.json"),
+  "{{pace}}": json("src/data/pace.json"),
   "{{streets}}": json("src/data/streets.json"),
   "/*{{script}}*/": ["engine", "feed", "dial", "map", "app"].map((name) => read(`src/${name}.js`)).join("\n"),
 };

@@ -6,7 +6,9 @@ import { readFileSync } from "node:fs";
 const require = createRequire(import.meta.url);
 export const Engine = require("../src/engine.js");
 export const routeData = JSON.parse(readFileSync(new URL("../src/data/route.json", import.meta.url)));
+export const pace = JSON.parse(readFileSync(new URL("../src/data/pace.json", import.meta.url)));
 export const route = Engine.loadRoute(routeData);
+export const measuredRoute = Engine.loadRoute(routeData, pace);
 
 /* Small repeatable random numbers, so a failing test fails again. */
 export function random(seed) {
