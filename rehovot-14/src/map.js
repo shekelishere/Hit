@@ -25,6 +25,11 @@ const StreetMap = (() => {
     el("circle", { r: 11 }, you);
     el("circle", { class: "pin", r: 4.5 }, you);
 
+    const self = el("g", { class: "me", visibility: "hidden" }, over);
+    el("circle", { r: 8 }, self);
+    el("text", { x: 13, y: 4.5 }, self).textContent = "You";
+
+    let me = null;
     let size = { w: 1, h: 1 }, view = { x: data.width / 2, y: data.height / 2, k: 0.1 };
     let mode = "loop", dir = null, stop = null, picked = null, lead = null, spots = [], stopDots = [], drawnAt = 0, frame = 0, naming = 0, namedAt = null;
     const drawn = new Map();
@@ -50,7 +55,11 @@ const StreetMap = (() => {
         return frameOf([metres(Engine.pointAt(dir, lead)), ...between, metres(stop)]);
       }
       if (mode === "stop") {
-        const [x, y] = metres(stop);
+        const [x, y] = metres(stop), [mx, my] = me ? metres(me) : [x, y];
+        if (me && Math.hypot(mx - x, my - y) < 3000) {
+          const both = frameOf([[x, y], [mx, my]]);
+          return keepInside({ ...both, k: Math.min(both.k, CLOSE) });
+        }
         return keepInside({ x, y, k: CLOSE });
       }
       return null;
@@ -122,7 +131,13 @@ const StreetMap = (() => {
       }
       const [x, y] = metres(stop).map((n) => n * k);
       you.setAttribute("transform", `translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(.62)`);
+      placeMe();
       placeBuses();
+    }
+
+    function placeMe() {
+      self.setAttribute("visibility", me ? "visible" : "hidden");
+      if (me) self.setAttribute("transform", `translate(${metres(me).map((n) => (n * view.k).toFixed(1)).join(" ")})`);
     }
 
     let markers = [];
@@ -280,6 +295,11 @@ const StreetMap = (() => {
         drawnAt = 0;
         const to = wanted();
         if (turned || !to) { view = to ?? keepInside(view); paint(); } else { paint(); fly(to); }
+      },
+      /* Where the rider is, or null. */
+      here(spot) {
+        me = spot;
+        placeMe();
       },
       pick(next) {
         if (picked === next) return;

@@ -65,6 +65,9 @@
     history.replaceState(null, "", `#14${way ? "a" : ""}-${stop.code}`);
     day = null;
     spoken = null;
+    search++;
+    $("locate").removeAttribute("aria-busy");
+    setText($("locate-note"), "");
     drawChoice();
     poll();
   }
@@ -409,18 +412,54 @@
     if (matchMedia("(hover: hover)").matches) $("find").focus(); // on a phone this would open the keyboard over the list
   }
 
-  function useLocation() {
-    if (!navigator.geolocation) { setText($("near-note"), "This browser cannot share a location. Search for the stop instead."); return; }
-    setText($("near-note"), "Finding where you are.");
+  const FAR = 3000; // metres from the line before "nearest stop" stops being useful
+  let seenHere = 0, search = 0;
+
+  /* Asks the browser once. `found` gets the place, `failed` a sentence to show. */
+  function locate(found, failed) {
+    if (!navigator.geolocation) { failed("This browser cannot share a location. Search for the stop instead."); return; }
     navigator.geolocation.getCurrentPosition(({ coords }) => {
-      spot = { lat: coords.latitude, lon: coords.longitude };
+      const here = { lat: coords.latitude, lon: coords.longitude };
+      street.here(here);
+      clearTimeout(seenHere);
+      seenHere = setTimeout(() => street.here(null), 300_000); // by then you may have walked on
+      found(here, coords.accuracy);
+    }, (problem) => {
+      failed(!isSecureContext ? "Browsers share a location only with pages on a secure web address. Search for the stop instead."
+        : problem.code === 1 ? "Location is blocked for this page. Allow it in your browser's site settings, or search for the stop."
+          : "Your location could not be found. Search for the stop instead.");
+    }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
+  }
+
+  function useLocation() {
+    setText($("near-note"), "Finding where you are.");
+    locate((here) => {
+      spot = here;
       const nearest = Math.min(...route.map((d) => Engine.nearestStop(d, spot).metres));
-      setText($("near-note"), nearest > 3000 ? `You are ${distance(nearest)} from the closest stop on this line.` : "Closest stops first. Your location stays on this device.");
+      setText($("near-note"), nearest > FAR ? `You are ${distance(nearest)} from the closest stop on this line.` : "Closest stops first. Your location stays on this device.");
       drawResults();
       $("picker").scrollTop = 0;
-    }, (problem) => {
-      setText($("near-note"), problem.code === 1 ? "Location is blocked for this page. Allow it in your browser's site settings, or search for the stop." : "Your location could not be found. Search for the stop instead.");
-    }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+    }, (text) => setText($("near-note"), text));
+  }
+
+  /* Keeps the direction you were looking at, and remembers the nearest stop for the other one too. */
+  function goToNearest() {
+    const mine = ++search, note = (text) => setText($("locate-note"), text);
+    const done = (act) => (...args) => {
+      if (mine !== search) return; // another stop was chosen meanwhile
+      $("locate").removeAttribute("aria-busy");
+      act(...args);
+    };
+    $("locate").setAttribute("aria-busy", "true");
+    note("Finding where you are.");
+    locate(done((here, accuracy) => {
+      const nearest = Engine.nearestStop(dir, here);
+      if (nearest.metres > FAR) { note(`You are ${distance(nearest.metres)} from the closest stop, so your stop has not changed.`); return; }
+      chosen = Object.fromEntries(route.map((d) => [d.side, Engine.nearestStop(d, here).stop.code]));
+      choose(dir, nearest.stop);
+      street.setMode("stop");
+      note(accuracy > 300 ? `Your location is only accurate to about ${distance(accuracy)}, so check that this is the right stop.` : `This stop is about ${distance(nearest.metres)} from you.`);
+    }), done(note));
   }
 
   const street = StreetMap.mount($("sheet"), $("map"), streets, {
@@ -468,6 +507,7 @@
     $("picker").close();
   });
   $("near").addEventListener("click", useLocation);
+  $("locate").addEventListener("click", goToNearest);
   $("picker-close").addEventListener("click", () => $("picker").close());
   $("picker").addEventListener("click", (e) => { if (e.target === $("picker")) $("picker").close(); });
   $("picked-use").addEventListener("click", () => { chosen = {}; choose(dir, picked); $("change").focus(); });

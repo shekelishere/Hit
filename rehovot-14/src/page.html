@@ -27,7 +27,11 @@ try { const t = localStorage.getItem("line14.theme"); if (t === "light" || t ===
     <div class="here">
       <h2 id="stop-name"></h2>
       <p id="stop-more"></p>
-      <button type="button" id="change">Change stop</button>
+      <div class="tools">
+        <button type="button" id="change">Change stop</button>
+        <button type="button" id="locate">Nearest stop to me</button>
+      </div>
+      <p id="locate-note" role="status"></p>
     </div>
 
     <div class="dial">

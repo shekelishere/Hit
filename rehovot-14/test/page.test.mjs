@@ -211,6 +211,33 @@ test("location: sorts by distance, and explains a refusal", async () => {
   await refused.close();
 });
 
+test("nearest stop to me: picks it for both directions, marks you on the map, and leaves the stop alone when it cannot help", async () => {
+  const near = { latitude: 31.8925, longitude: 34.8135 }, app = await open({ geolocation: near, permissions: ["geolocation"] }), { page } = app;
+  const go = async () => { await page.getByRole("button", { name: "Nearest stop to me" }).click(); await page.waitForFunction(() => !document.getElementById("locate").hasAttribute("aria-busy")); };
+  const best = (d) => Engine.nearestStop(d, { lat: near.latitude, lon: near.longitude }).stop.code;
+  assert.equal(await page.locator("#map .me").getAttribute("visibility"), "hidden");
+  await go();
+  assert.equal(await app.text(".code"), `Stop ${best(route[0])}`);
+  assert.match(await app.text("#locate-note"), /^This stop is about \d+ m from you\.$/);
+  assert.equal(await page.locator("#map .me").getAttribute("visibility"), "visible");
+  const [map, dot] = [await page.locator("#map").boundingBox(), await page.locator("#map .me circle").boundingBox()];
+  assert.ok(dot.x > map.x && dot.x + dot.width < map.x + map.width && dot.y > map.y && dot.y + dot.height < map.y + map.height, "you are inside the map");
+  await page.getByRole("radio", { name: /14א/ }).check({ force: true });
+  assert.equal(await app.text(".code"), `Stop ${best(route[1])}`);
+  assert.equal(await page.locator("#locate-note").textContent(), "", "the note belonged to the other stop");
+  await app.context.setGeolocation({ latitude: 32.08, longitude: 34.78 });
+  await go();
+  assert.equal(await app.text(".code"), `Stop ${best(route[1])}`);
+  assert.match(await app.text("#locate-note"), /^You are \d+\.\d km from the closest stop, so your stop has not changed\.$/);
+  await app.context.setGeolocation({ ...near, accuracy: 2000 });
+  await go();
+  assert.match(await app.text("#locate-note"), /only accurate to about 2\.0 km/);
+  await page.evaluate(() => { navigator.geolocation.getCurrentPosition = (_, no) => no({ code: 1 }); });
+  await go();
+  assert.match(await app.text("#locate-note"), /Location is blocked for this page/);
+  await app.close();
+});
+
 test("map: views, zoom, drag, arrow keys and picking a stop", async () => {
   const app = await open({ width: 1280, height: 900 }), { page } = app;
   const where = () => page.locator("#map .ground").getAttribute("transform"), pressed = () => page.locator("[data-view][aria-pressed=true]").allInnerTexts();
@@ -429,7 +456,7 @@ test("keyboard: tab reaches every control in reading order, always with a visibl
     seen.push(at);
   }
   assert.deepEqual(seen.filter((s) => !s.ring), []);
-  assert.deepEqual(seen.map((s) => s.who), ["way", "change", "refresh", "loop", "stop", "bus", "sheet", "closer", "wider", "all-stops", "Sunday to Thursday (toda", "Friday", "theme", "Open Bus Stride API", "Hasadna", "OpenStreetMap"]);
+  assert.deepEqual(seen.map((s) => s.who), ["way", "change", "locate", "refresh", "loop", "stop", "bus", "sheet", "closer", "wider", "all-stops", "Sunday to Thursday (toda", "Friday", "theme", "Open Bus Stride API", "Hasadna", "OpenStreetMap"]);
   await app.close();
 });
 

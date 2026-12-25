@@ -79,13 +79,16 @@ h1 { font-size: 1.0625rem; font-weight: 600; }
 .ways input:checked + .way b { color: #10241A; }
 .ways input:focus-visible + .way { outline: 3px solid #fff; outline-offset: 3px; }
 
-.here { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: center; }
 .here h2 { font-size: 1.375rem; text-wrap: balance; }
-.here p { grid-row: 2; color: var(--on-soft); }
+.here p { color: var(--on-soft); }
 .here p bdi { display: block; color: #fff; text-align: left; }
 .code { white-space: nowrap; }
-@media (max-width: 359px) { .here h2 { font-size: 1.1875rem; } .here button { padding-inline: 10px; } }
-.here button { grid-row: 1 / span 2; grid-column: 2; }
+@media (max-width: 359px) { .here h2 { font-size: 1.1875rem; } .tools button { padding-inline: 10px; } }
+.tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.tools button { flex: 1 1 auto; }
+.tools [aria-busy=true] { cursor: progress; border-style: dashed; }
+#locate-note { margin-top: 8px; color: #fff; }
+#locate-note:empty { margin: 0; }
 
 .dial { position: relative; width: min(100%, 400px); margin-inline: auto; container-type: inline-size; }
 .dial > svg { display: block; width: 100%; height: auto; aspect-ratio: 1; overflow: visible; font-family: Rubik, Arial, sans-serif; }
@@ -167,6 +170,8 @@ h1 { font-size: 1.0625rem; font-weight: 600; }
 .arrows path { fill: none; stroke: var(--halo); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .stops circle { fill: var(--halo); stroke: var(--line); stroke-width: 1.5; }
 .stops .picked { fill: var(--peel); }
+.me circle { fill: #1F6FEB; stroke: #fff; stroke-width: 3; }
+.me text { font-size: 13px; font-weight: 700; fill: var(--ink); paint-order: stroke; stroke: var(--halo); stroke-width: 4px; stroke-linejoin: round; }
 .names text { fill: var(--name); paint-order: stroke; stroke: var(--halo); stroke-width: 3px; stroke-linejoin: round; }
 .spot { font-size: 12.5px; font-weight: 600; }
 .names .spot { fill: var(--ink); }
@@ -261,7 +266,11 @@ dialog::backdrop { background: rgb(6 20 13 / .6); }
     <div class="here">
       <h2 id="stop-name"></h2>
       <p id="stop-more"></p>
-      <button type="button" id="change">Change stop</button>
+      <div class="tools">
+        <button type="button" id="change">Change stop</button>
+        <button type="button" id="locate">Nearest stop to me</button>
+      </div>
+      <p id="locate-note" role="status"></p>
     </div>
 
     <div class="dial">
@@ -853,6 +862,11 @@ const StreetMap = (() => {
     el("circle", { r: 11 }, you);
     el("circle", { class: "pin", r: 4.5 }, you);
 
+    const self = el("g", { class: "me", visibility: "hidden" }, over);
+    el("circle", { r: 8 }, self);
+    el("text", { x: 13, y: 4.5 }, self).textContent = "You";
+
+    let me = null;
     let size = { w: 1, h: 1 }, view = { x: data.width / 2, y: data.height / 2, k: 0.1 };
     let mode = "loop", dir = null, stop = null, picked = null, lead = null, spots = [], stopDots = [], drawnAt = 0, frame = 0, naming = 0, namedAt = null;
     const drawn = new Map();
@@ -878,7 +892,11 @@ const StreetMap = (() => {
         return frameOf([metres(Engine.pointAt(dir, lead)), ...between, metres(stop)]);
       }
       if (mode === "stop") {
-        const [x, y] = metres(stop);
+        const [x, y] = metres(stop), [mx, my] = me ? metres(me) : [x, y];
+        if (me && Math.hypot(mx - x, my - y) < 3000) {
+          const both = frameOf([[x, y], [mx, my]]);
+          return keepInside({ ...both, k: Math.min(both.k, CLOSE) });
+        }
         return keepInside({ x, y, k: CLOSE });
       }
       return null;
@@ -950,7 +968,13 @@ const StreetMap = (() => {
       }
       const [x, y] = metres(stop).map((n) => n * k);
       you.setAttribute("transform", `translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(.62)`);
+      placeMe();
       placeBuses();
+    }
+
+    function placeMe() {
+      self.setAttribute("visibility", me ? "visible" : "hidden");
+      if (me) self.setAttribute("transform", `translate(${metres(me).map((n) => (n * view.k).toFixed(1)).join(" ")})`);
     }
 
     let markers = [];
@@ -1109,6 +1133,11 @@ const StreetMap = (() => {
         const to = wanted();
         if (turned || !to) { view = to ?? keepInside(view); paint(); } else { paint(); fly(to); }
       },
+      /* Where the rider is, or null. */
+      here(spot) {
+        me = spot;
+        placeMe();
+      },
       pick(next) {
         if (picked === next) return;
         picked = next;
@@ -1195,6 +1224,9 @@ const StreetMap = (() => {
     history.replaceState(null, "", `#14${way ? "a" : ""}-${stop.code}`);
     day = null;
     spoken = null;
+    search++;
+    $("locate").removeAttribute("aria-busy");
+    setText($("locate-note"), "");
     drawChoice();
     poll();
   }
@@ -1539,18 +1571,54 @@ const StreetMap = (() => {
     if (matchMedia("(hover: hover)").matches) $("find").focus(); // on a phone this would open the keyboard over the list
   }
 
-  function useLocation() {
-    if (!navigator.geolocation) { setText($("near-note"), "This browser cannot share a location. Search for the stop instead."); return; }
-    setText($("near-note"), "Finding where you are.");
+  const FAR = 3000; // metres from the line before "nearest stop" stops being useful
+  let seenHere = 0, search = 0;
+
+  /* Asks the browser once. `found` gets the place, `failed` a sentence to show. */
+  function locate(found, failed) {
+    if (!navigator.geolocation) { failed("This browser cannot share a location. Search for the stop instead."); return; }
     navigator.geolocation.getCurrentPosition(({ coords }) => {
-      spot = { lat: coords.latitude, lon: coords.longitude };
+      const here = { lat: coords.latitude, lon: coords.longitude };
+      street.here(here);
+      clearTimeout(seenHere);
+      seenHere = setTimeout(() => street.here(null), 300_000); // by then you may have walked on
+      found(here, coords.accuracy);
+    }, (problem) => {
+      failed(!isSecureContext ? "Browsers share a location only with pages on a secure web address. Search for the stop instead."
+        : problem.code === 1 ? "Location is blocked for this page. Allow it in your browser's site settings, or search for the stop."
+          : "Your location could not be found. Search for the stop instead.");
+    }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
+  }
+
+  function useLocation() {
+    setText($("near-note"), "Finding where you are.");
+    locate((here) => {
+      spot = here;
       const nearest = Math.min(...route.map((d) => Engine.nearestStop(d, spot).metres));
-      setText($("near-note"), nearest > 3000 ? `You are ${distance(nearest)} from the closest stop on this line.` : "Closest stops first. Your location stays on this device.");
+      setText($("near-note"), nearest > FAR ? `You are ${distance(nearest)} from the closest stop on this line.` : "Closest stops first. Your location stays on this device.");
       drawResults();
       $("picker").scrollTop = 0;
-    }, (problem) => {
-      setText($("near-note"), problem.code === 1 ? "Location is blocked for this page. Allow it in your browser's site settings, or search for the stop." : "Your location could not be found. Search for the stop instead.");
-    }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+    }, (text) => setText($("near-note"), text));
+  }
+
+  /* Keeps the direction you were looking at, and remembers the nearest stop for the other one too. */
+  function goToNearest() {
+    const mine = ++search, note = (text) => setText($("locate-note"), text);
+    const done = (act) => (...args) => {
+      if (mine !== search) return; // another stop was chosen meanwhile
+      $("locate").removeAttribute("aria-busy");
+      act(...args);
+    };
+    $("locate").setAttribute("aria-busy", "true");
+    note("Finding where you are.");
+    locate(done((here, accuracy) => {
+      const nearest = Engine.nearestStop(dir, here);
+      if (nearest.metres > FAR) { note(`You are ${distance(nearest.metres)} from the closest stop, so your stop has not changed.`); return; }
+      chosen = Object.fromEntries(route.map((d) => [d.side, Engine.nearestStop(d, here).stop.code]));
+      choose(dir, nearest.stop);
+      street.setMode("stop");
+      note(accuracy > 300 ? `Your location is only accurate to about ${distance(accuracy)}, so check that this is the right stop.` : `This stop is about ${distance(nearest.metres)} from you.`);
+    }), done(note));
   }
 
   const street = StreetMap.mount($("sheet"), $("map"), streets, {
@@ -1598,6 +1666,7 @@ const StreetMap = (() => {
     $("picker").close();
   });
   $("near").addEventListener("click", useLocation);
+  $("locate").addEventListener("click", goToNearest);
   $("picker-close").addEventListener("click", () => $("picker").close());
   $("picker").addEventListener("click", (e) => { if (e.target === $("picker")) $("picker").close(); });
   $("picked-use").addEventListener("click", () => { chosen = {}; choose(dir, picked); $("change").focus(); });

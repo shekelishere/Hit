@@ -39,6 +39,7 @@ Line 14 is a loop of about 50 minutes in a city whose emblem carries oranges. A 
 | Line | `#12402B` | `#7FCFA0` | The route on the map and in the stop list |
 | Peel | `#FF8A1F` | `#FF8A1F` | Wait segments, the bus you are waiting for |
 | Pale peel | `#FFC48A` | `#FFC48A` | Wait segments that come from the timetable |
+| Location blue | `#1F6FEB` | `#1F6FEB` | You, on the map only: the colour every map uses for this |
 | Pith | `#FFFFFF` | `#FFF1E0` | The inside of the orange |
 | Paper | `#FFFFFF` | `#0A1711` | Page under the field |
 | Ink | `#10241A` | `#EAF3EC` | Text |

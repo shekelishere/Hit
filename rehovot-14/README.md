@@ -11,7 +11,7 @@ Open `index.html`. It is a single file with nothing to install, and it works fro
 - **Stop by stop.** When the next bus reaches each stop.
 - **The timetable** at your stop, for every day of the week.
 
-The page remembers your stop. A link such as `index.html#14-31100` opens a given stop, and `#14a-31100` opens it for 14א.
+"Nearest stop to me" uses your location to pick the closest stop and shows you on the map. The page remembers your stop. A link such as `index.html#14-31100` opens a given stop, and `#14a-31100` opens it for 14א.
 
 ## Where the data comes from
 
