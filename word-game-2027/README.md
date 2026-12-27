@@ -44,7 +44,9 @@ Set the `OWNER_*` variables, then use **התחברות** on the home page with e
 - The owner's name can't be registered by anyone else. If somebody took it before you set the variables, your first sign-in takes the account over, including any word it has, and signs them out.
 - To change the password, change `OWNER_PASSWORD`, redeploy and sign in. That signs out the owner's other sessions.
 - The owner can play like anyone else, and appears on the board only once they have a word.
-- The owner can change or assign any player's word at any time, including after the cutoff, and can disqualify or reinstate players. Every action is saved in `owner_actions`.
+- The owner can change or assign any player's word at any time, including after the cutoff, and can disqualify or reinstate players.
+- **לאפס סיסמה** gives a player who forgot their password a new random one. It is shown once, so send it to them privately. It signs out their devices, and it stays their password. The owner's own password comes only from `OWNER_PASSWORD`.
+- Every action is saved in `owner_actions`.
 
 ## How the rules are enforced
 

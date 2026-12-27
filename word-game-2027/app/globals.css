@@ -95,7 +95,7 @@ button:disabled {
 }
 
 .shell-wide {
-  width: min(100% - 2rem, 52rem);
+  width: min(100% - 2rem, 60rem);
 }
 
 /* Logo: the year sits on the dials of a combination lock */
@@ -813,7 +813,7 @@ form .form-message {
 
 .owner-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 16rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 23.5rem;
   align-items: center;
   gap: 0.75rem 1.5rem;
   padding-block: 1rem;
@@ -850,6 +850,22 @@ form .form-message {
   padding-top: 0.35rem;
 }
 
+.owner-reset {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: var(--plum);
+}
+
+.owner-password {
+  font-size: 1.5rem;
+  font-weight: 600;
+  user-select: all;
+}
+
 .owner-log {
   display: grid;
   gap: 0.75rem;
@@ -867,7 +883,7 @@ form .form-message {
   flex: none;
 }
 
-@media (max-width: 40rem) {
+@media (max-width: 52rem) {
   .owner-row {
     grid-template-columns: minmax(0, 1fr) auto;
   }

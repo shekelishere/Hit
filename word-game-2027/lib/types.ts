@@ -40,10 +40,13 @@ export type GameState = {
 export type OwnerAction = {
   id: string;
   player: string | null;
-  action: "set_word" | "disqualify" | "reinstate" | "cutoff_override";
+  action: "set_word" | "disqualify" | "reinstate" | "reset_password" | "cutoff_override";
   oldValue: string | null;
   newValue: string | null;
   at: string;
 };
 
-export type OwnerState = { game: GameClock; players: BoardPlayer[]; actions: OwnerAction[] };
+/** isOwner marks the owner's own account, whose password lives in the environment. */
+export type OwnerPlayer = BoardPlayer & { isOwner: boolean };
+
+export type OwnerState = { game: GameClock; players: OwnerPlayer[]; actions: OwnerAction[] };

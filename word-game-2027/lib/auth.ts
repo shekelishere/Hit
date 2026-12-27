@@ -1,7 +1,7 @@
-import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from "node:crypto";
 import { cookies, headers } from "next/headers";
 import { ownerConfig } from "./config";
-import { query } from "./db";
+import { query, transaction } from "./db";
 import { GameError, gameStarted } from "./errors";
 import { getClock } from "./game";
 import { clean, nameKey, validateCredentials } from "./validation";
@@ -209,4 +209,41 @@ export async function signUp(body: unknown) {
   );
   if (!player) throw nameTaken();
   await startSession(player.id);
+}
+
+/** No 0/o, 1/l/i: the owner may read the password out loud. */
+const PASSWORD_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+
+function randomPassword() {
+  const group = () => Array.from({ length: 4 }, () => PASSWORD_ALPHABET[randomInt(PASSWORD_ALPHABET.length)]).join("");
+  return `${group()}-${group()}-${group()}`;
+}
+
+/** Replaces a player's password, signs out their devices and returns the new password. Only its hash is stored. */
+export async function resetPassword(owner: SessionPlayer, playerId: string): Promise<string> {
+  const notFound = () => new GameError(404, "NOT_FOUND", "השחקן לא נמצא");
+  if (!/^\d{1,18}$/.test(playerId)) throw notFound();
+
+  const password = randomPassword();
+  const hash = await hashPassword(password);
+  await transaction(async (client) => {
+    const updated = await client.query<{ name_key: string }>(
+      "UPDATE players SET password_hash = $2 WHERE id = $1 RETURNING name_key",
+      [playerId, hash],
+    );
+    const player = updated.rows[0];
+    if (!player) throw notFound();
+    // Throwing rolls the update back.
+    if (player.name_key === ownerConfig()?.key) {
+      throw new GameError(400, "OWNER_PASSWORD", "הסיסמה של מנהל המשחק נקבעת בהגדרות השרת");
+    }
+    await client.query("DELETE FROM sessions WHERE player_id = $1", [playerId]);
+    // Someone who forgot their password has probably been locked out for guessing it.
+    await client.query("DELETE FROM auth_attempts WHERE right(key, length($1) + 1) = ':' || $1", [player.name_key]);
+    await client.query("INSERT INTO owner_actions (owner_id, player_id, action) VALUES ($1, $2, 'reset_password')", [
+      owner.id,
+      playerId,
+    ]);
+  });
+  return password;
 }

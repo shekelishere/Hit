@@ -1,5 +1,5 @@
 import { currentPlayer, isOwner, type SessionPlayer } from "./auth";
-import { CUTOFF_OVERRIDE_ALLOWED, GAME_STARTS_AT, GAME_TIMEZONE } from "./config";
+import { CUTOFF_OVERRIDE_ALLOWED, GAME_STARTS_AT, GAME_TIMEZONE, ownerConfig } from "./config";
 import { query, transaction } from "./db";
 import { GameError, gameStarted } from "./errors";
 import type { BoardPlayer, CutoffOverride, GameClock, GameState, OwnerAction, OwnerState } from "./types";
@@ -116,7 +116,9 @@ async function listPlayers(): Promise<BoardPlayer[]> {
 export async function getOwnerState(): Promise<OwnerState> {
   const [game, players, actions] = await Promise.all([
     getClock(),
-    query<PlayerRow>(`SELECT ${PLAYER_COLUMNS} FROM players ORDER BY first_name, last_name, id`),
+    query<PlayerRow & { name_key: string }>(
+      `SELECT ${PLAYER_COLUMNS}, name_key FROM players ORDER BY first_name, last_name, id`,
+    ),
     query<{
       id: string;
       player: string | null;
@@ -132,7 +134,7 @@ export async function getOwnerState(): Promise<OwnerState> {
   ]);
   return {
     game,
-    players: players.map(toBoardPlayer),
+    players: players.map((row) => ({ ...toBoardPlayer(row), isOwner: row.name_key === ownerConfig()?.key })),
     actions: actions.map((a) => ({
       id: a.id,
       player: a.player,

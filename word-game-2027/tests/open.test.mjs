@@ -100,6 +100,7 @@ test("owner routes are closed to guests and players", async () => {
     assert.equal((await who.send("GET", "owner/state")).status, status);
     assert.equal((await who.send("PATCH", `owner/players/${id}`, { word: "גזר" })).status, status);
     assert.equal((await who.send("PUT", "owner/cutoff", { override: "open" })).status, status);
+    assert.equal((await who.send("POST", `owner/players/${id}/password`)).status, status);
   }
 });
 
@@ -126,6 +127,36 @@ test("owner changes a word and toggles disqualification, and players see it", as
 
   const log = await db.query("SELECT action FROM owner_actions WHERE player_id = $1 ORDER BY id", [id]);
   assert.deepEqual(log.map((row) => row.action), ["set_word", "disqualify", "reinstate"]);
+});
+
+test("owner resets a forgotten password: the new one works, the old one and old sessions don't", async () => {
+  const player = await join("שכחן");
+  await player.claim();
+  await db.finishReveals();
+  const { id, word } = (await player.state()).me;
+  const again = client(server.origin);
+  for (let i = 0; i < 9; i++) await again.signIn({ ...person("שכחן"), password: "forgotten" });
+  assert.equal((await again.signIn(person("שכחן"))).status, 429);
+
+  const boss = await owner();
+  const reset = await boss.send("POST", `owner/players/${id}/password`);
+  assert.equal(reset.status, 200);
+  const { password } = reset.body;
+  assert.match(password, /^[a-z2-9]{4}(-[a-z2-9]{4}){2}$/);
+  assert.equal((await player.state()).me, null);
+  assert.equal((await again.signIn(person("שכחן"))).status, 401);
+  assert.equal((await again.signIn({ ...person("שכחן"), password })).status, 200);
+  assert.equal((await again.state()).me.word, word);
+
+  const log = await db.query("SELECT * FROM owner_actions WHERE player_id = $1", [id]);
+  assert.equal(log.length, 1);
+  assert.equal(log[0].action, "reset_password");
+  assert.ok(!JSON.stringify(log).includes(password));
+
+  const ownerId = (await boss.state()).me.id;
+  assert.equal((await boss.send("POST", `owner/players/${ownerId}/password`)).body.code, "OWNER_PASSWORD");
+  assert.equal((await boss.send("POST", "owner/players/999999/password")).status, 404);
+  assert.equal((await client(server.origin).signIn(OWNER)).status, 200);
 });
 
 test("nobody can take the owner's name, and a squatter loses it", async () => {

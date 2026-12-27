@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import type { BoardPlayer, CutoffOverride, OwnerAction, OwnerState } from "@/lib/types";
+import type { CutoffOverride, OwnerAction, OwnerPlayer, OwnerState } from "@/lib/types";
 import { validateWord } from "@/lib/validation";
 import { api, ApiError } from "./api";
 import { deadlineText } from "./Countdown";
@@ -19,6 +19,7 @@ const OVERRIDES: { value: CutoffOverride; label: string }[] = [
 function describe({ action, player, oldValue, newValue }: OwnerAction) {
   if (action === "disqualify") return `${player}: נפסל`;
   if (action === "reinstate") return `${player}: הפסילה בוטלה`;
+  if (action === "reset_password") return `${player}: הסיסמה אופסה`;
   if (action === "set_word") {
     return oldValue ? `${player}: המילה שונתה מ"${oldValue}" ל"${newValue}"` : `${player}: נקבעה המילה "${newValue}"`;
   }
@@ -40,6 +41,19 @@ export function OwnerPanel({ initial }: { initial: OwnerState }) {
       if (!(error instanceof ApiError)) throw error;
       setMessage(error.message);
       return false;
+    }
+  }
+
+  async function resetPassword(id: string) {
+    setMessage("");
+    try {
+      const result = await api<{ password: string; state: OwnerState }>(`owner/players/${id}/password`, "POST");
+      apply(result.state);
+      return result.password;
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      setMessage(error.message);
+      return null;
     }
   }
 
@@ -102,6 +116,7 @@ export function OwnerPanel({ initial }: { initial: OwnerState }) {
               key={player.id}
               player={player}
               onChange={(change) => send(`owner/players/${player.id}`, "PATCH", change)}
+              onReset={() => resetPassword(player.id)}
             />
           ))}
         </ul>
@@ -134,13 +149,16 @@ export function OwnerPanel({ initial }: { initial: OwnerState }) {
 function OwnerRow({
   player,
   onChange,
+  onReset,
 }: {
-  player: BoardPlayer;
+  player: OwnerPlayer;
   onChange: (change: { word: string } | { disqualified: boolean }) => Promise<boolean>;
+  onReset: () => Promise<string | null>;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+  const [resetting, setResetting] = useState(false);
 
   async function change(value: Parameters<typeof onChange>[0]) {
     setPending(true);
@@ -184,6 +202,16 @@ function OwnerRow({
             >
               {player.disqualified ? "לבטל פסילה" : "לפסול"}
             </button>
+            {!player.isOwner && (
+              <button
+                type="button"
+                className="button button-small button-quiet"
+                aria-expanded={resetting}
+                onClick={() => setResetting(!resetting)}
+              >
+                לאפס סיסמה
+              </button>
+            )}
           </div>
         </>
       ) : (
@@ -217,6 +245,76 @@ function OwnerRow({
           </div>
         </form>
       )}
+      {resetting && <PasswordReset name={player.name} onReset={onReset} onClose={() => setResetting(false)} />}
     </li>
+  );
+}
+
+/** Confirms first, then shows the new password. It can't be shown again after closing. */
+function PasswordReset({
+  name,
+  onReset,
+  onClose,
+}: {
+  name: string;
+  onReset: () => Promise<string | null>;
+  onClose: () => void;
+}) {
+  const [password, setPassword] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  async function confirm() {
+    setPending(true);
+    setPassword(await onReset());
+    setPending(false);
+  }
+
+  async function copy() {
+    // Blocked clipboard access is harmless: the password stays on screen and can be selected.
+    await navigator.clipboard.writeText(password!).then(
+      () => setCopied(true),
+      () => {},
+    );
+  }
+
+  return (
+    <div className="owner-reset">
+      {password === null ? (
+        <>
+          <p>
+            לאפס את הסיסמה של <bdi>{name}</bdi>? הסיסמה הנוכחית תפסיק לעבוד, וכל המכשירים שמחוברים לחשבון ינותקו.
+          </p>
+          <div className="owner-buttons">
+            <button type="button" className="button button-small" disabled={pending} onClick={confirm} autoFocus>
+              לאפס סיסמה
+            </button>
+            <button type="button" className="button button-small button-quiet" onClick={onClose}>
+              לבטל
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <div role="status">
+            <p>
+              הסיסמה החדשה של <bdi>{name}</bdi>:
+            </p>
+            <p className="owner-password">
+              <bdi dir="ltr">{password}</bdi>
+            </p>
+            <p className="field-note">היא מוצגת רק עכשיו. כדאי לשלוח אותה בהודעה פרטית.</p>
+          </div>
+          <div className="owner-buttons">
+            <button type="button" className="button button-small" onClick={copy}>
+              {copied ? "הועתקה" : "להעתיק סיסמה"}
+            </button>
+            <button type="button" className="button button-small button-quiet" onClick={onClose}>
+              לסגור
+            </button>
+          </div>
+        </>
+      )}
+    </div>
   );
 }
