@@ -7,7 +7,7 @@ import { api, ApiError } from "./api";
 type Mode = "sign-up" | "sign-in";
 type Field = "firstName" | "lastName" | "password";
 
-const LABELS: Record<Field, string> = { firstName: "שם", lastName: "שם משפחה", password: "סיסמה" };
+const LABELS: Record<Field, string> = { firstName: "שם", lastName: "שם משפחה (לא חובה)", password: "סיסמה" };
 
 export function AuthScreen({ open, onDone }: { open: boolean; onDone: () => Promise<unknown> }) {
   const [mode, setMode] = useState<Mode>(open ? "sign-up" : "sign-in");
@@ -27,12 +27,12 @@ export function AuthScreen({ open, onDone }: { open: boolean; onDone: () => Prom
   }
 
   function check(field: Field) {
-    if (values[field]) setErrors((all) => ({ ...all, [field]: validateCredentials(values, !signingUp)[field] }));
+    if (values[field]) setErrors((all) => ({ ...all, [field]: validateCredentials(values)[field] }));
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const found = validateCredentials(values, !signingUp);
+    const found = validateCredentials(values);
     setErrors(found);
     setMessage("");
     const first = (Object.keys(LABELS) as Field[]).find((field) => found[field]);
@@ -51,6 +51,12 @@ export function AuthScreen({ open, onDone }: { open: boolean; onDone: () => Prom
       setPending(false);
     }
   }
+
+  const hints: Record<Field, string> = {
+    firstName: "",
+    lastName: signingUp ? "" : "רק אם נרשמת איתו",
+    password: signingUp ? `לפחות ${PASSWORD_MIN} תווים. בלעדיה אי אפשר להיכנס שוב` : "",
+  };
 
   const field = (name: Field) => (
     <div className="field">
@@ -88,7 +94,7 @@ export function AuthScreen({ open, onDone }: { open: boolean; onDone: () => Prom
         </button>
       )}
       <p id={`${name}-note`} className={errors[name] ? "field-note is-error" : "field-note"}>
-        {errors[name] ?? (name === "password" && signingUp ? `לפחות ${PASSWORD_MIN} תווים. בלעדיה אי אפשר להיכנס שוב` : "")}
+        {errors[name] ?? hints[name]}
       </p>
     </div>
   );

@@ -42,6 +42,22 @@ test("owner renames a player, who then signs in with the new name", async () => 
   assert.deepEqual(log, [{ action: "rename", old_value: "עומר ח", new_value: "עומר חדש" }]);
 });
 
+test("the last name is optional", async () => {
+  const solo = { ...person("ליאור"), lastName: "" };
+  assert.equal((await client(first.origin).signUp(solo)).status, 200);
+  assert.equal((await client(first.origin).signUp(solo)).body.code, "NAME_TAKEN");
+  assert.equal((await client(first.origin).signUp(person("ליאור", "כהן"))).status, 200);
+
+  const back = client(first.origin);
+  assert.equal((await back.signIn(solo)).status, 200);
+  const { me } = await back.state();
+  const boss = client(first.origin);
+  await boss.signIn(OWNER);
+  const { players } = (await boss.send("GET", "owner/state")).body;
+  assert.equal(players.find((p) => p.id === me.id).name, "ליאור");
+  assert.equal((await boss.send("PUT", `owner/players/${me.id}/name`, { firstName: "לירון", lastName: "" })).status, 200);
+});
+
 test("changing the owner's name keeps the same account and word, and the last name may be empty", async () => {
   const before = client(first.origin);
   await before.signIn(OWNER);
@@ -49,7 +65,7 @@ test("changing the owner's name keeps the same account and word, and the last na
   await db.finishReveals();
   const { id, word } = (await before.state()).me;
 
-  assert.equal((await client(second.origin).signUp({ ...RENAMED, password: "someone-else" })).status, 400);
+  assert.equal((await client(second.origin).signUp({ ...RENAMED, password: "someone-else" })).status, 409);
   assert.equal((await client(second.origin).signIn({ ...RENAMED, password: "someone-else" })).status, 401);
   const boss = client(second.origin);
   assert.equal((await boss.signIn(RENAMED)).status, 200);

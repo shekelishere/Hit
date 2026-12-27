@@ -367,7 +367,7 @@ function Rename({
     >
       <div className="field-pair">
         {field("firstName", "שם")}
-        {field("lastName", "שם משפחה")}
+        {field("lastName", "שם משפחה (לא חובה)")}
       </div>
       <p>אחרי השמירה מתחברים עם השם החדש. הסיסמה והמילה לא משתנות.</p>
       <div className="owner-buttons">

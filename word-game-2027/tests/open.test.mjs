@@ -139,6 +139,8 @@ test("owner deletes a word and the player draws a different one", async () => {
   // Leave the deleted word as the only one nobody holds, so a plain draw would pick it again.
   const { WORDS } = await import("../lib/words.ts");
   const fillers = WORDS.filter((w) => w !== word);
+  const held = new Set((await db.query("SELECT word FROM players WHERE word IS NOT NULL")).map((row) => row.word));
+  const spare = fillers.find((w) => !held.has(w));
   await db.query(
     `INSERT INTO players (first_name, last_name, name_key, password_hash, word, word_assigned_at)
      SELECT 'מילוי', w, 'filler ' || w, '', w, now() FROM unnest($1::text[]) w`,
@@ -150,10 +152,10 @@ test("owner deletes a word and the player draws a different one", async () => {
   assert.equal(cleared.me.revealAt, null);
   assert.equal(cleared.players, null);
 
-  await db.query("DELETE FROM players WHERE name_key = $1", [`filler ${fillers[0]}`]);
+  await db.query("DELETE FROM players WHERE name_key = $1", [`filler ${spare}`]);
   assert.equal((await player.claim()).status, 200);
   await db.finishReveals();
-  assert.equal((await player.state()).me.word, fillers[0]);
+  assert.equal((await player.state()).me.word, spare);
   await db.query("DELETE FROM players WHERE name_key LIKE 'filler %'");
 
   const log = await db.query("SELECT action, old_value FROM owner_actions WHERE player_id = $1", [id]);

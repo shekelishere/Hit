@@ -118,14 +118,14 @@ async function clientIp() {
   return list.get("x-real-ip") ?? list.get("x-forwarded-for")?.split(",")[0].trim() ?? "local";
 }
 
-function parse(body: unknown, signingIn: boolean): Credentials & { key: string } {
+function parse(body: unknown): Credentials & { key: string } {
   const raw = (body ?? {}) as Record<string, unknown>;
   const input = {
     firstName: clean(raw.firstName),
     lastName: clean(raw.lastName),
     password: typeof raw.password === "string" ? raw.password : "",
   };
-  const fields = validateCredentials(input, signingIn);
+  const fields = validateCredentials(input);
   if (Object.keys(fields).length) {
     throw new GameError(400, "INVALID", "יש שדות שצריך לתקן", fields);
   }
@@ -175,7 +175,7 @@ const wrongCredentials = () =>
   new GameError(401, "WRONG_CREDENTIALS", "השם והסיסמה לא תואמים. כדאי לבדוק את האיות ולנסות שוב");
 
 export async function signIn(body: unknown) {
-  const input = parse(body, true);
+  const input = parse(body);
   const ip = await clientIp();
   const pairKey = `in:${ip}:${input.key}`;
   await throttle([
@@ -201,12 +201,12 @@ export async function signIn(body: unknown) {
 export async function signUp(body: unknown) {
   const { open } = await getClock();
   if (!open) throw gameStarted();
-  const input = parse(body, false);
+  const input = parse(body);
   await throttle([{ key: `up:${await clientIp()}`, max: 40 }]);
 
   const nameTaken = () =>
-    new GameError(409, "NAME_TAKEN", "השם הזה כבר רשום. אם זה השם שלך, אפשר להתחבר. אם לא, כדאי להוסיף כינוי", {
-      firstName: "השם המלא כבר תפוס",
+    new GameError(409, "NAME_TAKEN", "השם הזה כבר רשום. אם זה השם שלך, אפשר להתחבר. אם לא, כדאי להוסיף שם משפחה או כינוי", {
+      firstName: "השם כבר תפוס",
     });
 
   const owner = ownerConfig();
