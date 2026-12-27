@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import type { CutoffOverride, GameClock, OwnerAction, OwnerPlayer, OwnerState } from "@/lib/types";
-import { validateWord } from "@/lib/validation";
+import { validateName, validateWord, type FieldErrors } from "@/lib/validation";
 import { api, ApiError } from "./api";
 import { deadlineText } from "./Countdown";
 import { Logo } from "./Logo";
@@ -19,6 +19,7 @@ const OVERRIDES: { value: CutoffOverride; label: string }[] = [
 function describe({ action, player, oldValue, newValue }: OwnerAction) {
   if (action === "disqualify") return `${player}: נפסל`;
   if (action === "reinstate") return `${player}: הפסילה בוטלה`;
+  if (action === "rename") return `${oldValue}: השם שונה ל"${newValue}"`;
   if (action === "reset_password") return `${player}: הסיסמה אופסה`;
   if (action === "clear_word") return `${player}: המילה "${oldValue}" נמחקה`;
   if (action === "set_word") {
@@ -55,6 +56,16 @@ export function OwnerPanel({ initial }: { initial: OwnerState }) {
       if (!(error instanceof ApiError)) throw error;
       setMessage(error.message);
       return null;
+    }
+  }
+
+  async function rename(id: string, name: { firstName: string; lastName: string }): Promise<FieldErrors | null> {
+    try {
+      apply(await api<OwnerState>(`owner/players/${id}/name`, "PUT", name));
+      return null;
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      return Object.keys(error.fields).length ? error.fields : { firstName: error.message };
     }
   }
 
@@ -118,6 +129,7 @@ export function OwnerPanel({ initial }: { initial: OwnerState }) {
               player={player}
               game={game}
               onChange={(change) => send(`owner/players/${player.id}`, "PATCH", change)}
+              onRename={(name) => rename(player.id, name)}
               onReset={() => resetPassword(player.id)}
             />
           ))}
@@ -152,17 +164,19 @@ function OwnerRow({
   player,
   game,
   onChange,
+  onRename,
   onReset,
 }: {
   player: OwnerPlayer;
   game: GameClock;
   onChange: (change: { word: string | null } | { disqualified: boolean }) => Promise<boolean>;
+  onRename: (name: { firstName: string; lastName: string }) => Promise<FieldErrors | null>;
   onReset: () => Promise<string | null>;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
-  const [panel, setPanel] = useState<"delete" | "password" | null>(null);
+  const [panel, setPanel] = useState<"name" | "delete" | "password" | null>(null);
   const toggle = (name: typeof panel) => setPanel(panel === name ? null : name);
 
   async function change(value: Parameters<typeof onChange>[0]) {
@@ -185,6 +199,11 @@ function OwnerRow({
       <div className="owner-name">
         <bdi>{player.name}</bdi>
         <StatusBadge out={player.disqualified} />
+        {!player.isOwner && (
+          <button type="button" className="link" aria-expanded={panel === "name"} onClick={() => toggle("name")}>
+            לשנות שם
+          </button>
+        )}
       </div>
       {draft === null ? (
         <>
@@ -260,6 +279,7 @@ function OwnerRow({
           </div>
         </form>
       )}
+      {panel === "name" && <Rename player={player} onRename={onRename} onClose={() => setPanel(null)} />}
       {panel === "delete" && player.word && (
         <div className="owner-confirm">
           <p>
@@ -286,6 +306,79 @@ function OwnerRow({
       )}
       {panel === "password" && <PasswordReset name={player.name} onReset={onReset} onClose={() => setPanel(null)} />}
     </li>
+  );
+}
+
+function Rename({
+  player,
+  onRename,
+  onClose,
+}: {
+  player: OwnerPlayer;
+  onRename: (name: { firstName: string; lastName: string }) => Promise<FieldErrors | null>;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState({ firstName: player.firstName, lastName: player.lastName });
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [pending, setPending] = useState(false);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    const found = validateName(name);
+    setErrors(found);
+    if (Object.keys(found).length) return;
+    setPending(true);
+    const refused = await onRename(name);
+    setPending(false);
+    if (refused) setErrors(refused);
+    else onClose();
+  }
+
+  const field = (key: "firstName" | "lastName", label: string) => {
+    const id = `${key}-${player.id}`;
+    return (
+      <div className="field">
+        <label htmlFor={id}>{label}</label>
+        <input
+          id={id}
+          value={name[key]}
+          autoFocus={key === "firstName"}
+          autoComplete="off"
+          aria-invalid={Boolean(errors[key])}
+          aria-describedby={`${id}-note`}
+          onChange={(event) => {
+            setName({ ...name, [key]: event.target.value });
+            setErrors({ ...errors, [key]: undefined });
+          }}
+        />
+        <p id={`${id}-note`} className="field-note is-error">
+          {errors[key]}
+        </p>
+      </div>
+    );
+  };
+
+  return (
+    <form
+      className="owner-confirm"
+      onSubmit={save}
+      onKeyDown={(event) => event.key === "Escape" && onClose()}
+      noValidate
+    >
+      <div className="field-pair">
+        {field("firstName", "שם")}
+        {field("lastName", "שם משפחה")}
+      </div>
+      <p>אחרי השמירה מתחברים עם השם החדש. הסיסמה והמילה לא משתנות.</p>
+      <div className="owner-buttons">
+        <button className="button button-small" disabled={pending}>
+          לשמור שם
+        </button>
+        <button type="button" className="button button-small button-quiet" onClick={onClose}>
+          לבטל
+        </button>
+      </div>
+    </form>
   );
 }
 

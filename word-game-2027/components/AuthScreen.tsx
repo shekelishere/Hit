@@ -27,12 +27,12 @@ export function AuthScreen({ open, onDone }: { open: boolean; onDone: () => Prom
   }
 
   function check(field: Field) {
-    if (values[field]) setErrors((all) => ({ ...all, [field]: validateCredentials(values)[field] }));
+    if (values[field]) setErrors((all) => ({ ...all, [field]: validateCredentials(values, !signingUp)[field] }));
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const found = validateCredentials(values);
+    const found = validateCredentials(values, !signingUp);
     setErrors(found);
     setMessage("");
     const first = (Object.keys(LABELS) as Field[]).find((field) => found[field]);

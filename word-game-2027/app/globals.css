@@ -829,6 +829,11 @@ form .form-message {
   overflow-wrap: anywhere;
 }
 
+.owner-name .link {
+  min-height: 2.75rem;
+  font-weight: 400;
+}
+
 .owner-buttons {
   display: flex;
   gap: 0.5rem;

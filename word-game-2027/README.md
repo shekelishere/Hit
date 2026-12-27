@@ -21,7 +21,7 @@ npm run dev                  # http://localhost:3000
 | Variable | Meaning |
 | --- | --- |
 | `DATABASE_URL` | Postgres connection string. `POSTGRES_URL` also works. |
-| `OWNER_FIRST_NAME`, `OWNER_LAST_NAME`, `OWNER_PASSWORD` | The owner account. All three are required for the owner panel to exist. |
+| `OWNER_FIRST_NAME`, `OWNER_LAST_NAME`, `OWNER_PASSWORD` | The owner account. The first name and password are required for the owner panel to exist. The last name may be empty. |
 | `GAME_STARTS_AT` | Game start and registration cutoff, as local time. Default `2027-01-01T00:00:00`. |
 | `GAME_TIMEZONE` | Time zone of `GAME_STARTS_AT`. Default `Asia/Jerusalem`. |
 | `ALLOW_CUTOFF_OVERRIDE` | `true` lets the owner force registration open or closed, for testing. Always ignored when `VERCEL_ENV=production`. |
@@ -42,9 +42,11 @@ Supabase works too. If the connection fails on its certificate, add `?uselibpqco
 Set the `OWNER_*` variables, then use **התחברות** on the home page with exactly those details. The account is created on first sign-in, and a **ניהול המשחק** link leads to `/owner`.
 
 - The owner's name can't be registered by anyone else. If somebody took it before you set the variables, your first sign-in takes the account over, including any word it has, and signs them out.
+- To change the owner's own name, change `OWNER_FIRST_NAME` and `OWNER_LAST_NAME`, redeploy and sign in with the new name. The account and its word are kept.
 - To change the password, change `OWNER_PASSWORD`, redeploy and sign in. That signs out the owner's other sessions.
 - The owner can play like anyone else, and appears on the board only once they have a word.
 - The owner can change or assign any player's word at any time, including after the cutoff, and can disqualify or reinstate players.
+- **לשנות שם** renames a player. They sign in with the new name from then on, with the same password.
 - **למחוק מילה** removes a player's word. While registration is open they can draw again and get a different one. After the cutoff they can't draw, so the owner has to assign a word.
 - **לאפס סיסמה** gives a player who forgot their password a new random one. It is shown once, so send it to them privately. It signs out their devices, and it stays their password. The owner's own password comes only from `OWNER_PASSWORD`.
 - Every action is saved in `owner_actions`.

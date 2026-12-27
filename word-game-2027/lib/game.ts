@@ -3,7 +3,7 @@ import { CUTOFF_OVERRIDE_ALLOWED, GAME_STARTS_AT, GAME_TIMEZONE, ownerConfig } f
 import { query, transaction } from "./db";
 import { GameError, gameStarted } from "./errors";
 import type { BoardPlayer, CutoffOverride, GameClock, GameState, OwnerAction, OwnerState } from "./types";
-import { clean, validateWord } from "./validation";
+import { clean, fullName, nameKey, validateName, validateWord } from "./validation";
 import { WORDS } from "./words";
 
 const REVEAL_SECONDS = 30;
@@ -73,7 +73,7 @@ type PlayerRow = {
 
 const toBoardPlayer = (row: PlayerRow): BoardPlayer => ({
   id: row.id,
-  name: `${row.first_name} ${row.last_name}`,
+  name: fullName(row.first_name, row.last_name),
   word: row.revealing ? null : row.word,
   revealing: row.revealing,
   disqualified: row.disqualified,
@@ -131,14 +131,19 @@ export async function getOwnerState(): Promise<OwnerState> {
       new_value: string | null;
       created_at: Date;
     }>(
-      `SELECT a.id, p.first_name || ' ' || p.last_name AS player, a.action, a.old_value, a.new_value, a.created_at
+      `SELECT a.id, trim(p.first_name || ' ' || p.last_name) AS player, a.action, a.old_value, a.new_value, a.created_at
          FROM owner_actions a LEFT JOIN players p ON p.id = a.player_id
         ORDER BY a.id DESC LIMIT 20`,
     ),
   ]);
   return {
     game,
-    players: players.map((row) => ({ ...toBoardPlayer(row), isOwner: row.name_key === ownerConfig()?.key })),
+    players: players.map((row) => ({
+      ...toBoardPlayer(row),
+      firstName: row.first_name,
+      lastName: row.last_name,
+      isOwner: row.name_key === ownerConfig()?.key,
+    })),
     actions: actions.map((a) => ({
       id: a.id,
       player: a.player,
@@ -200,6 +205,48 @@ export async function updatePlayer(owner: SessionPlayer, playerId: string, body:
       ]);
       await log(disqualified ? "disqualify" : "reinstate", null, null);
     }
+  });
+}
+
+/** Renames a player. They sign in with the new name from now on; devices already signed in stay signed in. */
+export async function renamePlayer(owner: SessionPlayer, playerId: string, body: unknown) {
+  const raw = (body ?? {}) as Record<string, unknown>;
+  const name = { firstName: clean(raw.firstName), lastName: clean(raw.lastName) };
+  const fields = validateName(name);
+  if (Object.keys(fields).length) throw new GameError(400, "INVALID", "יש שדות שצריך לתקן", fields);
+  if (!/^\d{1,18}$/.test(playerId)) throw new GameError(404, "NOT_FOUND", "השחקן לא נמצא");
+
+  const key = nameKey(name.firstName, name.lastName);
+  const nameTaken = () => new GameError(409, "NAME_TAKEN", "כבר יש שחקן עם השם הזה");
+  await transaction(async (client) => {
+    const found = await client.query<{ first_name: string; last_name: string; name_key: string }>(
+      "SELECT first_name, last_name, name_key FROM players WHERE id = $1 FOR UPDATE",
+      [playerId],
+    );
+    const before = found.rows[0];
+    if (!before) throw new GameError(404, "NOT_FOUND", "השחקן לא נמצא");
+    if (before.name_key === ownerConfig()?.key) {
+      throw new GameError(400, "OWNER_NAME", "השם של מנהל המשחק נקבע בהגדרות השרת");
+    }
+    if (key === ownerConfig()?.key) throw nameTaken();
+
+    const oldName = fullName(before.first_name, before.last_name);
+    const newName = fullName(name.firstName, name.lastName);
+    if (oldName === newName) return;
+    await client
+      .query("UPDATE players SET first_name = $2, last_name = $3, name_key = $4 WHERE id = $1", [
+        playerId,
+        name.firstName,
+        name.lastName,
+        key,
+      ])
+      .catch((error) => {
+        throw error.code === "23505" ? nameTaken() : error;
+      });
+    await client.query(
+      "INSERT INTO owner_actions (owner_id, player_id, action, old_value, new_value) VALUES ($1, $2, 'rename', $3, $4)",
+      [owner.id, playerId, oldName, newName],
+    );
   });
 }
 

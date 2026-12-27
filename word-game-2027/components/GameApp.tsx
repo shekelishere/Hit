@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useState, type KeyboardEvent } from "react";
 import type { GameState, Me } from "@/lib/types";
+import { fullName } from "@/lib/validation";
 import { api, ApiError } from "./api";
 import { AuthScreen } from "./AuthScreen";
 import { Board } from "./Board";
@@ -162,7 +163,7 @@ function Tabs({ me, word, players }: { me: Me; word: string; players: NonNullabl
           <div className={me.disqualified ? "my-word is-out" : "my-word"}>
             <p className="my-word-name">
               <bdi>
-                {me.firstName} {me.lastName}
+                {fullName(me.firstName, me.lastName)}
               </bdi>
               <StatusBadge out={me.disqualified} active="פעיל" />
             </p>

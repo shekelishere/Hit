@@ -118,14 +118,14 @@ async function clientIp() {
   return list.get("x-real-ip") ?? list.get("x-forwarded-for")?.split(",")[0].trim() ?? "local";
 }
 
-function parse(body: unknown): Credentials & { key: string } {
+function parse(body: unknown, signingIn: boolean): Credentials & { key: string } {
   const raw = (body ?? {}) as Record<string, unknown>;
   const input = {
     firstName: clean(raw.firstName),
     lastName: clean(raw.lastName),
     password: typeof raw.password === "string" ? raw.password : "",
   };
-  const fields = validateCredentials(input);
+  const fields = validateCredentials(input, signingIn);
   if (Object.keys(fields).length) {
     throw new GameError(400, "INVALID", "יש שדות שצריך לתקן", fields);
   }
@@ -135,7 +135,8 @@ function parse(body: unknown): Credentials & { key: string } {
 /**
  * The owner's password lives in the environment, never in a sign-up form. A correct
  * match creates the account, or promotes one that took the name first and signs out
- * whoever was using it.
+ * whoever was using it. If the owner's name was changed in the environment, the existing
+ * owner account is renamed, so it keeps its word.
  */
 async function signInOwner(input: Credentials & { key: string }, ownerPassword: string) {
   if (!timingSafeEqual(sha256(input.password), sha256(ownerPassword))) return false;
@@ -147,13 +148,24 @@ async function signInOwner(input: Credentials & { key: string }, ownerPassword: 
     await startSession(existing.id);
     return true;
   }
-  const [owner] = await query<{ id: string }>(
-    `INSERT INTO players (first_name, last_name, name_key, password_hash, role)
-     VALUES ($1, $2, $3, $4, 'owner')
-     ON CONFLICT (name_key) DO UPDATE SET role = 'owner', password_hash = excluded.password_hash
-     RETURNING id`,
-    [input.firstName, input.lastName, input.key, await hashPassword(ownerPassword)],
-  );
+  const hash = await hashPassword(ownerPassword);
+  const [renamed] = existing
+    ? []
+    : await query<{ id: string }>(
+        `UPDATE players SET first_name = $1, last_name = $2, name_key = $3, password_hash = $4
+          WHERE id = (SELECT id FROM players WHERE role = 'owner' ORDER BY id LIMIT 1) RETURNING id`,
+        [input.firstName, input.lastName, input.key, hash],
+      );
+  const [created] = renamed
+    ? []
+    : await query<{ id: string }>(
+        `INSERT INTO players (first_name, last_name, name_key, password_hash, role)
+         VALUES ($1, $2, $3, $4, 'owner')
+         ON CONFLICT (name_key) DO UPDATE SET role = 'owner', password_hash = excluded.password_hash
+         RETURNING id`,
+        [input.firstName, input.lastName, input.key, hash],
+      );
+  const owner = renamed ?? created;
   await query("DELETE FROM sessions WHERE player_id = $1", [owner.id]);
   await startSession(owner.id);
   return true;
@@ -163,7 +175,7 @@ const wrongCredentials = () =>
   new GameError(401, "WRONG_CREDENTIALS", "השם והסיסמה לא תואמים. כדאי לבדוק את האיות ולנסות שוב");
 
 export async function signIn(body: unknown) {
-  const input = parse(body);
+  const input = parse(body, true);
   const ip = await clientIp();
   const pairKey = `in:${ip}:${input.key}`;
   await throttle([
@@ -189,7 +201,7 @@ export async function signIn(body: unknown) {
 export async function signUp(body: unknown) {
   const { open } = await getClock();
   if (!open) throw gameStarted();
-  const input = parse(body);
+  const input = parse(body, false);
   await throttle([{ key: `up:${await clientIp()}`, max: 40 }]);
 
   const nameTaken = () =>

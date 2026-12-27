@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS owner_actions (
 -- Replaced on every run, so databases created by an earlier version accept new actions too.
 ALTER TABLE owner_actions DROP CONSTRAINT IF EXISTS owner_actions_action_check;
 ALTER TABLE owner_actions ADD CONSTRAINT owner_actions_action_check
-  CHECK (action IN ('set_word', 'clear_word', 'disqualify', 'reinstate', 'reset_password', 'cutoff_override'));
+  CHECK (action IN ('rename', 'set_word', 'clear_word', 'disqualify', 'reinstate', 'reset_password', 'cutoff_override'));
 
 -- Single row. The server ignores cutoff_override unless ALLOW_CUTOFF_OVERRIDE=true,
 -- and always ignores it on a Vercel production deployment.

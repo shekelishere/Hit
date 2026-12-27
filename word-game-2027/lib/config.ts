@@ -9,6 +9,6 @@ export const CUTOFF_OVERRIDE_ALLOWED =
 
 export function ownerConfig() {
   const { OWNER_FIRST_NAME, OWNER_LAST_NAME, OWNER_PASSWORD } = process.env;
-  if (!OWNER_FIRST_NAME || !OWNER_LAST_NAME || !OWNER_PASSWORD) return null;
-  return { key: nameKey(OWNER_FIRST_NAME, OWNER_LAST_NAME), password: OWNER_PASSWORD };
+  if (!OWNER_FIRST_NAME || !OWNER_PASSWORD) return null;
+  return { key: nameKey(OWNER_FIRST_NAME, OWNER_LAST_NAME ?? ""), password: OWNER_PASSWORD };
 }

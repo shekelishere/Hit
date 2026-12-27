@@ -17,22 +17,33 @@ export function clean(value: unknown): string {
     .trim();
 }
 
+/** The owner may go by a first name alone. */
+export function fullName(first: string, last: string): string {
+  return `${first} ${last}`.trim();
+}
+
 export function nameKey(first: string, last: string): string {
-  return `${clean(first)} ${clean(last)}`.toLowerCase();
+  return fullName(clean(first), clean(last)).toLowerCase();
 }
 
 export type FieldErrors = Partial<Record<"firstName" | "lastName" | "password" | "word", string>>;
 
-export function validateCredentials(input: {
-  firstName: string;
-  lastName: string;
-  password: string;
-}): FieldErrors {
+export function validateName(input: { firstName: string; lastName: string }): FieldErrors {
   const errors: FieldErrors = {};
   if (!clean(input.firstName)) errors.firstName = "צריך למלא שם";
   else if (!NAME.test(clean(input.firstName))) errors.firstName = "עד 30 תווים, אותיות בלבד";
   if (!clean(input.lastName)) errors.lastName = "צריך למלא שם משפחה";
   else if (!NAME.test(clean(input.lastName))) errors.lastName = "עד 30 תווים, אותיות בלבד";
+  return errors;
+}
+
+/** Signing in works without a last name, because the owner may not have one. */
+export function validateCredentials(
+  input: { firstName: string; lastName: string; password: string },
+  signingIn: boolean,
+): FieldErrors {
+  const errors = validateName(input);
+  if (signingIn && !clean(input.lastName)) delete errors.lastName;
   if (!input.password) errors.password = "צריך למלא סיסמה";
   else if (input.password.length < PASSWORD_MIN) errors.password = `לפחות ${PASSWORD_MIN} תווים`;
   else if (input.password.length > PASSWORD_MAX) errors.password = `עד ${PASSWORD_MAX} תווים`;
