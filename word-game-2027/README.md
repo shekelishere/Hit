@@ -49,6 +49,7 @@ Set the `OWNER_*` variables, then use **התחברות** on the home page with e
 - **לשנות שם** renames a player. They sign in with the new name from then on, with the same password.
 - **למחוק מילה** removes a player's word. While registration is open they can draw again and get a different one. After the cutoff they can't draw, so the owner has to assign a word.
 - **לאפס סיסמה** gives a player who forgot their password a new random one. It is shown once, so send it to them privately. It signs out their devices, and it stays their password. The owner's own password comes only from `OWNER_PASSWORD`.
+- **לחסום IP** blocks the address the player last visited from. Everyone on that network loses access until you lift the block, except the owner, who can always sign in. It doesn't stop somebody who switches to another network, such as mobile data. An address the owner is using at that moment can't be blocked. The word and the disqualification status don't change.
 - Every action is saved in `owner_actions`.
 
 ## How the rules are enforced
@@ -57,6 +58,7 @@ Set the `OWNER_*` variables, then use **התחברות** on the home page with e
 - **Names:** the full name must be unique, and the last name is optional. Signing in needs the same name that was used to sign up.
 - **One word each:** the word is saved the moment the player presses the button. The API withholds it until the 30 seconds are over, and refreshing the page resumes the same draw. A draw that starts before midnight finishes after it.
 - **No repeats:** words are drawn from those nobody has. Repeats start only after every word in `lib/words.ts` is taken.
+- **IP addresses:** the last address of each player is stored in `players.last_ip` for blocking, and only the owner sees it. It comes from the `x-real-ip` and `x-forwarded-for` headers, which Vercel sets itself. Behind another proxy, make sure visitors can't set them.
 - **Passwords** are hashed with scrypt, sessions are HTTP-only cookies, and repeated wrong passwords are blocked for 15 minutes.
 
 The board and word tabs refresh every 10 seconds.
@@ -77,4 +79,4 @@ npm run build
 TEST_DATABASE_URL=postgres://… npm test
 ```
 
-The tests start the built app against a real Postgres database, in temporary schemas named `t_open` and `t_cutoff` that they drop and recreate. Use a test database.
+The tests start the built app against a real Postgres database, in temporary schemas whose names start with `t_`, that they drop and recreate. Use a test database.

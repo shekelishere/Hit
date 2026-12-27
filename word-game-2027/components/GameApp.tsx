@@ -18,7 +18,7 @@ import { Word } from "./Word";
 export function GameApp({ initial }: { initial: GameState }) {
   const { state, apply, refresh } = useLiveState(initial, () => api<GameState>("state"));
   const [ceremony, setCeremony] = useState(Boolean(initial.me?.revealAt));
-  const { game, me, players } = state;
+  const { game, banned, me, players } = state;
   const sync = useCallback(() => void refresh().catch(() => {}), [refresh]);
 
   // Signing in on a second device can land in the middle of a reveal.
@@ -32,7 +32,9 @@ export function GameApp({ initial }: { initial: GameState }) {
   }
 
   let screen;
-  if (!me) {
+  if (banned) {
+    screen = <Banned onDone={refresh} />;
+  } else if (!me) {
     screen = (
       <>
         <Countdown game={game} onZero={sync} />
@@ -85,6 +87,25 @@ export function GameApp({ initial }: { initial: GameState }) {
   );
 }
 
+/** The owner can still sign in from a blocked network, to lift the block. */
+function Banned({ onDone }: { onDone: () => Promise<unknown> }) {
+  const [signIn, setSignIn] = useState(false);
+  return (
+    <>
+      <section className="notice">
+        <h2>הגישה נחסמה</h2>
+        <p>מנהל המשחק חסם את הכניסה מהרשת הזאת. אם זאת טעות, כדאי לפנות אליו.</p>
+        {!signIn && (
+          <button type="button" className="link" onClick={() => setSignIn(true)}>
+            כניסה למנהל המשחק
+          </button>
+        )}
+      </section>
+      {signIn && <AuthScreen open={false} onDone={onDone} />}
+    </>
+  );
+}
+
 function Generator({
   name,
   onClaimed,
@@ -106,7 +127,7 @@ function Generator({
       if (!(error instanceof ApiError)) throw error;
       setPending(false);
       setMessage(error.message);
-      if (error.code === "GAME_STARTED" || error.code === "SIGNED_OUT") onClosed();
+      if (["GAME_STARTED", "SIGNED_OUT", "BANNED"].includes(error.code)) onClosed();
     }
   }
 

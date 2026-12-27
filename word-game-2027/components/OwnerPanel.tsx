@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import type { CutoffOverride, GameClock, OwnerAction, OwnerPlayer, OwnerState } from "@/lib/types";
+import type { CutoffOverride, GameClock, IpBan, OwnerAction, OwnerPlayer, OwnerState } from "@/lib/types";
 import { validateName, validateWord, type FieldErrors } from "@/lib/validation";
 import { api, ApiError } from "./api";
 import { deadlineText } from "./Countdown";
@@ -21,6 +21,8 @@ function describe({ action, player, oldValue, newValue }: OwnerAction) {
   if (action === "reinstate") return `${player}: הפסילה בוטלה`;
   if (action === "rename") return `${oldValue}: השם שונה ל"${newValue}"`;
   if (action === "reset_password") return `${player}: הסיסמה אופסה`;
+  if (action === "ban_ip") return `${player}: כתובת ה-IP ${newValue} נחסמה`;
+  if (action === "unban_ip") return `${player}: החסימה של ${oldValue} בוטלה`;
   if (action === "clear_word") return `${player}: המילה "${oldValue}" נמחקה`;
   if (action === "set_word") {
     return oldValue ? `${player}: המילה שונתה מ"${oldValue}" ל"${newValue}"` : `${player}: נקבעה המילה "${newValue}"`;
@@ -32,9 +34,9 @@ export function OwnerPanel({ initial }: { initial: OwnerState }) {
   const { state, apply } = useLiveState(initial, () => api<OwnerState>("owner/state"));
   const [search, setSearch] = useState("");
   const [message, setMessage] = useState("");
-  const { game, players, actions } = state;
+  const { game, players, bans, actions } = state;
 
-  async function send(path: string, method: string, body: unknown) {
+  async function send(path: string, method: string, body?: unknown) {
     setMessage("");
     try {
       apply(await api<OwnerState>(path, method, body));
@@ -129,6 +131,10 @@ export function OwnerPanel({ initial }: { initial: OwnerState }) {
               player={player}
               game={game}
               onChange={(change) => send(`owner/players/${player.id}`, "PATCH", change)}
+              ban={bans.find((ban) => ban.ip === player.ip)}
+              sharedWith={players.filter((other) => other.ip && other.ip === player.ip && other.id !== player.id)}
+              onBan={() => send(`owner/players/${player.id}/ban`, "POST", { ip: player.ip })}
+              onUnban={(ban) => send(`owner/bans/${ban.id}`, "DELETE")}
               onRename={(name) => rename(player.id, name)}
               onReset={() => resetPassword(player.id)}
             />
@@ -141,6 +147,30 @@ export function OwnerPanel({ initial }: { initial: OwnerState }) {
             לנקות את החיפוש
           </button>
         </p>
+      )}
+
+      {bans.length > 0 && (
+        <section className="owner-log">
+          <h3>כתובות IP חסומות</h3>
+          <ul>
+            {bans.map((ban) => (
+              <li key={ban.id}>
+                <span>
+                  <bdi dir="ltr">{ban.ip}</bdi>
+                  {ban.player && (
+                    <>
+                      {" "}
+                      (<bdi>{ban.player}</bdi>)
+                    </>
+                  )}
+                </span>
+                <button type="button" className="link" onClick={() => send(`owner/bans/${ban.id}`, "DELETE")}>
+                  לבטל חסימה
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       {actions.length > 0 && (
@@ -163,12 +193,20 @@ export function OwnerPanel({ initial }: { initial: OwnerState }) {
 function OwnerRow({
   player,
   game,
+  ban,
+  sharedWith,
+  onBan,
+  onUnban,
   onChange,
   onRename,
   onReset,
 }: {
   player: OwnerPlayer;
   game: GameClock;
+  ban: IpBan | undefined;
+  sharedWith: OwnerPlayer[];
+  onBan: () => Promise<boolean>;
+  onUnban: (ban: IpBan) => Promise<boolean>;
   onChange: (change: { word: string | null } | { disqualified: boolean }) => Promise<boolean>;
   onRename: (name: { firstName: string; lastName: string }) => Promise<FieldErrors | null>;
   onReset: () => Promise<string | null>;
@@ -176,15 +214,16 @@ function OwnerRow({
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
-  const [panel, setPanel] = useState<"name" | "delete" | "password" | null>(null);
+  const [panel, setPanel] = useState<"name" | "delete" | "password" | "ban" | null>(null);
   const toggle = (name: typeof panel) => setPanel(panel === name ? null : name);
 
-  async function change(value: Parameters<typeof onChange>[0]) {
+  async function run(action: Promise<boolean>) {
     setPending(true);
-    const ok = await onChange(value);
+    const ok = await action;
     setPending(false);
     return ok;
   }
+  const change = (value: Parameters<typeof onChange>[0]) => run(onChange(value));
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -199,6 +238,7 @@ function OwnerRow({
       <div className="owner-name">
         <bdi>{player.name}</bdi>
         <StatusBadge out={player.disqualified} />
+        {ban && <span className="badge badge-out">IP חסום</span>}
         {!player.isOwner && (
           <button type="button" className="link" aria-expanded={panel === "name"} onClick={() => toggle("name")}>
             לשנות שם
@@ -246,6 +286,26 @@ function OwnerRow({
                 לאפס סיסמה
               </button>
             )}
+            {!player.isOwner &&
+              (ban ? (
+                <button
+                  type="button"
+                  className="button button-small button-quiet"
+                  disabled={pending}
+                  onClick={() => run(onUnban(ban))}
+                >
+                  לבטל חסימת IP
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="button button-small button-danger"
+                  aria-expanded={panel === "ban"}
+                  onClick={() => toggle("ban")}
+                >
+                  לחסום IP
+                </button>
+              ))}
           </div>
         </>
       ) : (
@@ -300,6 +360,43 @@ function OwnerRow({
             </button>
             <button type="button" className="button button-small button-quiet" onClick={() => setPanel(null)}>
               לבטל
+            </button>
+          </div>
+        </div>
+      )}
+      {panel === "ban" && !ban && (
+        <div className="owner-confirm">
+          {player.ip ? (
+            <>
+              <p>
+                לחסום את כתובת ה-IP <bdi dir="ltr">{player.ip}</bdi> של <bdi>{player.name}</bdi>? מי שנמצא באותה רשת, למשל
+                ה-Wi-Fi בבית, לא יוכל להיכנס למשחק. החסימה לא משנה את המילה או את סטטוס הפסילה.
+              </p>
+              {sharedWith.length > 0 && (
+                <p className="field-note is-error">
+                  אותה כתובת משמשת גם את <bdi>{sharedWith.map((other) => other.name).join(", ")}</bdi>.
+                </p>
+              )}
+            </>
+          ) : (
+            <p>
+              עוד לא ידועה כתובת IP של <bdi>{player.name}</bdi>. היא תישמר בכניסה הבאה למשחק, ואז אפשר יהיה לחסום אותה.
+            </p>
+          )}
+          <div className="owner-buttons">
+            {player.ip && (
+              <button
+                type="button"
+                className="button button-small button-danger"
+                disabled={pending}
+                autoFocus
+                onClick={async () => (await run(onBan())) && setPanel(null)}
+              >
+                לחסום IP
+              </button>
+            )}
+            <button type="button" className="button button-small button-quiet" onClick={() => setPanel(null)}>
+              {player.ip ? "לבטל" : "לסגור"}
             </button>
           </div>
         </div>

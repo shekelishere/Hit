@@ -2,8 +2,9 @@ import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from "nod
 import { cookies, headers } from "next/headers";
 import { ownerConfig } from "./config";
 import { query, transaction } from "./db";
-import { GameError, gameStarted } from "./errors";
+import { banned, GameError, gameStarted } from "./errors";
 import { getClock } from "./game";
+import { clientIp, isBanned } from "./ip";
 import { clean, nameKey, validateCredentials } from "./validation";
 
 const COOKIE = "word_game_session";
@@ -42,6 +43,7 @@ async function verifyPassword(password: string, stored: string): Promise<boolean
 async function startSession(playerId: string) {
   const token = randomBytes(32).toString("base64url");
   await query("DELETE FROM sessions WHERE expires_at < now()");
+  await query("UPDATE players SET last_ip = $2 WHERE id = $1", [playerId, await clientIp()]);
   await query(
     "INSERT INTO sessions (token_hash, player_id, expires_at) VALUES ($1, $2, now() + make_interval(days => $3))",
     [sha256(token).toString("hex"), playerId, SESSION_DAYS],
@@ -66,13 +68,16 @@ export async function endSession() {
 export async function currentPlayer(): Promise<SessionPlayer | null> {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
-  const [player] = await query<SessionPlayer>(
-    `SELECT p.id, p.first_name, p.last_name, p.name_key, p.role
+  const [player] = await query<SessionPlayer & { last_ip: string | null }>(
+    `SELECT p.id, p.first_name, p.last_name, p.name_key, p.role, p.last_ip
        FROM sessions s JOIN players p ON p.id = s.player_id
       WHERE s.token_hash = $1 AND s.expires_at > now()`,
     [sha256(token).toString("hex")],
   );
-  return player ?? null;
+  if (!player) return null;
+  const ip = await clientIp();
+  if (player.last_ip !== ip) await query("UPDATE players SET last_ip = $2 WHERE id = $1", [player.id, ip]);
+  return player;
 }
 
 /** The stored role only counts while the environment still names this person as the owner. */
@@ -83,6 +88,8 @@ export function isOwner(player: SessionPlayer): boolean {
 export async function requirePlayer(): Promise<SessionPlayer> {
   const player = await currentPlayer();
   if (!player) throw new GameError(401, "SIGNED_OUT", "צריך להתחבר מחדש");
+  // The owner is never locked out, or nobody could lift the ban.
+  if (!isOwner(player) && (await isBanned(await clientIp()))) throw banned();
   return player;
 }
 
@@ -111,11 +118,6 @@ async function throttle(limits: { key: string; max: number }[]) {
     await query("DELETE FROM auth_attempts WHERE id = ANY($1)", [recorded.map((row) => row.id)]);
     throw new GameError(429, "TOO_MANY_ATTEMPTS", "יותר מדי ניסיונות. אפשר לנסות שוב בעוד 15 דקות");
   }
-}
-
-async function clientIp() {
-  const list = await headers();
-  return list.get("x-real-ip") ?? list.get("x-forwarded-for")?.split(",")[0].trim() ?? "local";
 }
 
 function parse(body: unknown): Credentials & { key: string } {
@@ -177,6 +179,8 @@ const wrongCredentials = () =>
 export async function signIn(body: unknown) {
   const input = parse(body);
   const ip = await clientIp();
+  const owner = ownerConfig();
+  if (input.key !== owner?.key && (await isBanned(ip))) throw banned();
   const pairKey = `in:${ip}:${input.key}`;
   await throttle([
     { key: pairKey, max: 8 },
@@ -184,7 +188,6 @@ export async function signIn(body: unknown) {
     { key: `in:${input.key}`, max: 40 },
   ]);
 
-  const owner = ownerConfig();
   if (owner && input.key === owner.key) {
     if (!(await signInOwner(input, owner.password))) throw wrongCredentials();
   } else {
@@ -202,7 +205,9 @@ export async function signUp(body: unknown) {
   const { open } = await getClock();
   if (!open) throw gameStarted();
   const input = parse(body);
-  await throttle([{ key: `up:${await clientIp()}`, max: 40 }]);
+  const ip = await clientIp();
+  if (await isBanned(ip)) throw banned();
+  await throttle([{ key: `up:${ip}`, max: 40 }]);
 
   const nameTaken = () =>
     new GameError(409, "NAME_TAKEN", "השם הזה כבר רשום. אם זה השם שלך, אפשר להתחבר. אם לא, כדאי להוסיף שם משפחה או כינוי", {

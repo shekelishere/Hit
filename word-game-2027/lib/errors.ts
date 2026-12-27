@@ -11,4 +11,6 @@ export class GameError extends Error {
   }
 }
 
+export const banned = () => new GameError(403, "BANNED", "הגישה למשחק מהרשת הזאת נחסמה");
+
 export const gameStarted = () => new GameError(403, "GAME_STARTED", "המשחק כבר התחיל");

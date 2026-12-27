@@ -32,6 +32,8 @@ export type BoardPlayer = {
 
 export type GameState = {
   game: GameClock;
+  /** The visitor's IP address is blocked. */
+  banned: boolean;
   me: Me | null;
   /** Only sent to players whose own word has been revealed. */
   players: BoardPlayer[] | null;
@@ -40,13 +42,21 @@ export type GameState = {
 export type OwnerAction = {
   id: string;
   player: string | null;
-  action: "rename" | "set_word" | "clear_word" | "disqualify" | "reinstate" | "reset_password" | "cutoff_override";
+  action: "rename" | "set_word" | "clear_word" | "disqualify" | "reinstate" | "reset_password" | "ban_ip" | "unban_ip" | "cutoff_override";
   oldValue: string | null;
   newValue: string | null;
   at: string;
 };
 
 /** isOwner marks the owner's own account, whose name and password live in the environment. */
-export type OwnerPlayer = BoardPlayer & { firstName: string; lastName: string; isOwner: boolean };
+export type OwnerPlayer = BoardPlayer & {
+  firstName: string;
+  lastName: string;
+  isOwner: boolean;
+  /** null until the player's next visit, for accounts older than IP blocking. */
+  ip: string | null;
+};
 
-export type OwnerState = { game: GameClock; players: OwnerPlayer[]; actions: OwnerAction[] };
+export type IpBan = { id: string; ip: string; player: string | null };
+
+export type OwnerState = { game: GameClock; players: OwnerPlayer[]; bans: IpBan[]; actions: OwnerAction[] };

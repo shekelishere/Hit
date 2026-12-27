@@ -16,6 +16,17 @@ CREATE TABLE IF NOT EXISTS players (
   CHECK ((word IS NULL) = (word_assigned_at IS NULL))
 );
 
+-- The network address the player last visited from. Only the owner sees it.
+ALTER TABLE players ADD COLUMN IF NOT EXISTS last_ip text;
+
+CREATE TABLE IF NOT EXISTS ip_bans (
+  id         bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  ip         text        NOT NULL UNIQUE,
+  -- Whose address it was when the owner blocked it.
+  player_id  bigint      REFERENCES players(id),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash text        PRIMARY KEY,
   player_id  bigint      NOT NULL REFERENCES players(id) ON DELETE CASCADE,
@@ -43,7 +54,7 @@ CREATE TABLE IF NOT EXISTS owner_actions (
 -- Replaced on every run, so databases created by an earlier version accept new actions too.
 ALTER TABLE owner_actions DROP CONSTRAINT IF EXISTS owner_actions_action_check;
 ALTER TABLE owner_actions ADD CONSTRAINT owner_actions_action_check
-  CHECK (action IN ('rename', 'set_word', 'clear_word', 'disqualify', 'reinstate', 'reset_password', 'cutoff_override'));
+  CHECK (action IN ('rename', 'set_word', 'clear_word', 'disqualify', 'reinstate', 'reset_password', 'ban_ip', 'unban_ip', 'cutoff_override'));
 
 -- Single row. The server ignores cutoff_override unless ALLOW_CUTOFF_OVERRIDE=true,
 -- and always ignores it on a Vercel production deployment.

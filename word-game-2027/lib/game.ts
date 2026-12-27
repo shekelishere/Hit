@@ -2,7 +2,8 @@ import { currentPlayer, isOwner, type SessionPlayer } from "./auth";
 import { CUTOFF_OVERRIDE_ALLOWED, GAME_STARTS_AT, GAME_TIMEZONE, ownerConfig } from "./config";
 import { query, transaction } from "./db";
 import { GameError, gameStarted } from "./errors";
-import type { BoardPlayer, CutoffOverride, GameClock, GameState, OwnerAction, OwnerState } from "./types";
+import { clientIp, isBanned } from "./ip";
+import type { BoardPlayer, CutoffOverride, GameClock, GameState, IpBan, OwnerAction, OwnerState } from "./types";
 import { clean, fullName, nameKey, validateName, validateWord } from "./validation";
 import { WORDS } from "./words";
 
@@ -83,8 +84,9 @@ const PLAYER_COLUMNS = `id, first_name, last_name, word, disqualified_at IS NOT 
   COALESCE(${REVEALING}, false) AS revealing`;
 
 export async function getState(): Promise<GameState> {
-  const [game, player] = await Promise.all([getClock(), currentPlayer()]);
-  if (!player) return { game, me: null, players: null };
+  const [game, player, ipBanned] = await Promise.all([getClock(), currentPlayer(), clientIp().then(isBanned)]);
+  const banned = ipBanned && !(player && isOwner(player));
+  if (!player || banned) return { game, banned, me: null, players: null };
 
   const [row] = await query<PlayerRow & { reveal_at: Date | null }>(
     `SELECT ${PLAYER_COLUMNS}, word_assigned_at + interval '${REVEAL_SECONDS} seconds' AS reveal_at
@@ -94,6 +96,7 @@ export async function getState(): Promise<GameState> {
   const word = row.revealing ? null : row.word;
   return {
     game,
+    banned,
     me: {
       id: row.id,
       firstName: row.first_name,
@@ -118,10 +121,14 @@ async function listPlayers(): Promise<BoardPlayer[]> {
 }
 
 export async function getOwnerState(): Promise<OwnerState> {
-  const [game, players, actions] = await Promise.all([
+  const [game, players, bans, actions] = await Promise.all([
     getClock(),
-    query<PlayerRow & { name_key: string }>(
-      `SELECT ${PLAYER_COLUMNS}, name_key FROM players ORDER BY first_name, last_name, id`,
+    query<PlayerRow & { name_key: string; last_ip: string | null }>(
+      `SELECT ${PLAYER_COLUMNS}, name_key, last_ip FROM players ORDER BY first_name, last_name, id`,
+    ),
+    query<IpBan>(
+      `SELECT b.id, b.ip, trim(p.first_name || ' ' || p.last_name) AS player
+         FROM ip_bans b LEFT JOIN players p ON p.id = b.player_id ORDER BY b.id DESC`,
     ),
     query<{
       id: string;
@@ -143,7 +150,9 @@ export async function getOwnerState(): Promise<OwnerState> {
       firstName: row.first_name,
       lastName: row.last_name,
       isOwner: row.name_key === ownerConfig()?.key,
+      ip: row.last_ip,
     })),
+    bans,
     actions: actions.map((a) => ({
       id: a.id,
       player: a.player,
@@ -248,6 +257,56 @@ export async function renamePlayer(owner: SessionPlayer, playerId: string, body:
       [owner.id, playerId, oldName, newName],
     );
   });
+}
+
+/**
+ * Blocks the address the player last visited from. The owner confirms a specific address,
+ * so if the player has moved to another one since, nothing is blocked.
+ */
+export async function banPlayerIp(owner: SessionPlayer, playerId: string, body: unknown) {
+  const ip = (body as { ip?: unknown } | null)?.ip;
+  if (typeof ip !== "string" || !ip) throw new GameError(400, "INVALID", "חסרה כתובת IP לחסימה");
+  if (!/^\d{1,18}$/.test(playerId)) throw new GameError(404, "NOT_FOUND", "השחקן לא נמצא");
+
+  const ownerIp = await clientIp();
+  await transaction(async (client) => {
+    const found = await client.query<{ last_ip: string | null; name_key: string }>(
+      "SELECT last_ip, name_key FROM players WHERE id = $1 FOR UPDATE",
+      [playerId],
+    );
+    const player = found.rows[0];
+    if (!player) throw new GameError(404, "NOT_FOUND", "השחקן לא נמצא");
+    if (player.name_key === ownerConfig()?.key) {
+      throw new GameError(400, "OWNER_IP", "אי אפשר לחסום את מנהל המשחק");
+    }
+    if (player.last_ip !== ip) {
+      throw new GameError(409, "IP_CHANGED", "הכתובת של השחקן השתנתה בינתיים. כדאי לבדוק את הכתובת החדשה ולנסות שוב");
+    }
+    if (ip === ownerIp) {
+      throw new GameError(409, "OWNER_IP", "השחקן נמצא באותה רשת כמוך, אז החסימה הייתה חלה גם עליך");
+    }
+    const added = await client.query("INSERT INTO ip_bans (ip, player_id) VALUES ($1, $2) ON CONFLICT (ip) DO NOTHING", [
+      ip,
+      playerId,
+    ]);
+    if (!added.rowCount) return;
+    await client.query("INSERT INTO owner_actions (owner_id, player_id, action, new_value) VALUES ($1, $2, 'ban_ip', $3)", [
+      owner.id,
+      playerId,
+      ip,
+    ]);
+  });
+}
+
+export async function liftBan(owner: SessionPlayer, banId: string) {
+  if (!/^\d{1,18}$/.test(banId)) throw new GameError(404, "NOT_FOUND", "החסימה לא נמצאה");
+  // Lifting a ban that is already gone is not an error: the owner got what they wanted.
+  await query(
+    `WITH lifted AS (DELETE FROM ip_bans WHERE id = $1 RETURNING ip, player_id)
+     INSERT INTO owner_actions (owner_id, player_id, action, old_value)
+     SELECT $2, player_id, 'unban_ip', ip FROM lifted`,
+    [banId, owner.id],
+  );
 }
 
 export async function setCutoffOverride(owner: SessionPlayer, value: unknown) {

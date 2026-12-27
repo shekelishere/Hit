@@ -849,6 +849,10 @@ form .form-message {
   padding-inline: 0.5rem;
 }
 
+.owner-row > .owner-buttons .button:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
 .owner-edit {
   grid-column: 2 / -1;
   grid-template-columns: minmax(0, 1fr) auto;

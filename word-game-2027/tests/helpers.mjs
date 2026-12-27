@@ -64,12 +64,12 @@ export async function startServer(databaseUrl, env = {}) {
 }
 
 /** A browser stand-in: remembers its session cookie. */
-export function client(origin) {
+export function client(origin, defaults = {}) {
   let cookie = "";
   const send = async (method, path, body, headers = {}) => {
     const response = await fetch(`${origin}/api/${path}`, {
       method,
-      headers: { cookie, "Content-Type": "application/json", ...headers },
+      headers: { cookie, "Content-Type": "application/json", ...defaults, ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const set = response.headers.getSetCookie()[0];
