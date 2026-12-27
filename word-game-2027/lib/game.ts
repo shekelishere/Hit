@@ -110,11 +110,12 @@ export async function getState(): Promise<GameState> {
   };
 }
 
-/** An owner who isn't playing stays off the board. */
+/** An owner who isn't playing stays off the board, and so does a player whose IP the owner blocked. */
 async function listPlayers(): Promise<BoardPlayer[]> {
   const rows = await query<PlayerRow>(
     `SELECT ${PLAYER_COLUMNS} FROM players
-      WHERE role <> 'owner' OR word IS NOT NULL
+      WHERE (role <> 'owner' OR word IS NOT NULL)
+        AND NOT EXISTS (SELECT 1 FROM ip_bans WHERE ip_bans.player_id = players.id)
       ORDER BY disqualified_at IS NOT NULL, first_name, last_name, id`,
   );
   return rows.map(toBoardPlayer);
@@ -127,7 +128,7 @@ export async function getOwnerState(): Promise<OwnerState> {
       `SELECT ${PLAYER_COLUMNS}, name_key, last_ip FROM players ORDER BY first_name, last_name, id`,
     ),
     query<IpBan>(
-      `SELECT b.id, b.ip, trim(p.first_name || ' ' || p.last_name) AS player
+      `SELECT b.id, b.ip, b.player_id AS "playerId", trim(p.first_name || ' ' || p.last_name) AS player
          FROM ip_bans b LEFT JOIN players p ON p.id = b.player_id ORDER BY b.id DESC`,
     ),
     query<{

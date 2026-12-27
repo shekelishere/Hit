@@ -132,6 +132,7 @@ export function OwnerPanel({ initial }: { initial: OwnerState }) {
               game={game}
               onChange={(change) => send(`owner/players/${player.id}`, "PATCH", change)}
               ban={bans.find((ban) => ban.ip === player.ip)}
+              hidden={bans.some((ban) => ban.playerId === player.id)}
               sharedWith={players.filter((other) => other.ip && other.ip === player.ip && other.id !== player.id)}
               onBan={() => send(`owner/players/${player.id}/ban`, "POST", { ip: player.ip })}
               onUnban={(ban) => send(`owner/bans/${ban.id}`, "DELETE")}
@@ -194,6 +195,7 @@ function OwnerRow({
   player,
   game,
   ban,
+  hidden,
   sharedWith,
   onBan,
   onUnban,
@@ -203,7 +205,10 @@ function OwnerRow({
 }: {
   player: OwnerPlayer;
   game: GameClock;
+  /** The block on the address they use now, which may have been aimed at somebody else. */
   ban: IpBan | undefined;
+  /** Off the board because of a block aimed at them, even if they have changed networks since. */
+  hidden: boolean;
   sharedWith: OwnerPlayer[];
   onBan: () => Promise<boolean>;
   onUnban: (ban: IpBan) => Promise<boolean>;
@@ -238,7 +243,7 @@ function OwnerRow({
       <div className="owner-name">
         <bdi>{player.name}</bdi>
         <StatusBadge out={player.disqualified} />
-        {ban && <span className="badge badge-out">IP חסום</span>}
+        {(hidden || ban) && <span className="badge badge-out">{hidden ? "חסום ומוסתר" : "IP חסום"}</span>}
         {!player.isOwner && (
           <button type="button" className="link" aria-expanded={panel === "name"} onClick={() => toggle("name")}>
             לשנות שם
@@ -370,7 +375,8 @@ function OwnerRow({
             <>
               <p>
                 לחסום את כתובת ה-IP <bdi dir="ltr">{player.ip}</bdi> של <bdi>{player.name}</bdi>? מי שנמצא באותה רשת, למשל
-                ה-Wi-Fi בבית, לא יוכל להיכנס למשחק. החסימה לא משנה את המילה או את סטטוס הפסילה.
+                ה-Wi-Fi בבית, לא יוכל להיכנס למשחק. <bdi>{player.name}</bdi> לא יופיע בלוח השחקנים עד שהחסימה תבוטל. המילה וסטטוס הפסילה
+                לא משתנים.
               </p>
               {sharedWith.length > 0 && (
                 <p className="field-note is-error">

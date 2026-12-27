@@ -49,7 +49,7 @@ Set the `OWNER_*` variables, then use **התחברות** on the home page with e
 - **לשנות שם** renames a player. They sign in with the new name from then on, with the same password.
 - **למחוק מילה** removes a player's word. While registration is open they can draw again and get a different one. After the cutoff they can't draw, so the owner has to assign a word.
 - **לאפס סיסמה** gives a player who forgot their password a new random one. It is shown once, so send it to them privately. It signs out their devices, and it stays their password. The owner's own password comes only from `OWNER_PASSWORD`.
-- **לחסום IP** blocks the address the player last visited from. Everyone on that network loses access until you lift the block, except the owner, who can always sign in. It doesn't stop somebody who switches to another network, such as mobile data. An address the owner is using at that moment can't be blocked. The word and the disqualification status don't change.
+- **לחסום IP** blocks the address the player last visited from. Everyone on that network loses access until you lift the block, except the owner, who can always sign in. It doesn't stop somebody who switches to another network, such as mobile data. An address the owner is using at that moment can't be blocked. The player it was aimed at is hidden from the board until the block is lifted, even if they switch networks. Others who share the address stay on it. The word and the disqualification status don't change.
 - Every action is saved in `owner_actions`.
 
 ## How the rules are enforced

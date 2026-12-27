@@ -57,6 +57,7 @@ export type OwnerPlayer = BoardPlayer & {
   ip: string | null;
 };
 
-export type IpBan = { id: string; ip: string; player: string | null };
+/** The player it was aimed at is hidden from the board, whatever network they use. */
+export type IpBan = { id: string; ip: string; playerId: string | null; player: string | null };
 
 export type OwnerState = { game: GameClock; players: OwnerPlayer[]; bans: IpBan[]; actions: OwnerAction[] };

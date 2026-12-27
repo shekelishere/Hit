@@ -63,6 +63,28 @@ test("a blocked address loses access until the owner lifts the block", async () 
   ]);
 });
 
+test("a blocked player is hidden from the board, and others on the same network are not", async () => {
+  const { player: target, id } = await join("מוסתר", "203.0.113.30");
+  const { player: neighbour, id: neighbourId } = await join("גר איתו", "203.0.113.30");
+  const { player: viewer } = await join("צופה", "203.0.113.31");
+  for (const player of [target, neighbour, viewer]) await player.claim();
+  await db.finishReveals();
+  const onBoard = async (who, headers) =>
+    (await who.send("GET", "state", undefined, headers)).body.players.map((p) => p.id);
+  assert.ok((await onBoard(viewer)).includes(id));
+
+  const boss = from("198.51.100.1");
+  await boss.signIn(OWNER);
+  const { bans } = (await boss.send("POST", `owner/players/${id}/ban`, { ip: "203.0.113.30" })).body;
+  assert.deepEqual([(await onBoard(viewer)).includes(id), (await onBoard(viewer)).includes(neighbourId)], [false, true]);
+  // Switching networks gets them back in, but not back on the board.
+  assert.ok(!(await onBoard(target, { "x-real-ip": "203.0.113.32" })).includes(id));
+  assert.ok((await ownerState(boss)).players.some((p) => p.id === id && p.word));
+
+  await boss.send("DELETE", `owner/bans/${bans[0].id}`);
+  assert.ok((await onBoard(viewer)).includes(id));
+});
+
 test("the owner can't block their own network or their own account", async () => {
   const { id } = await join("בבית", "198.51.100.7");
   const boss = from("198.51.100.7");

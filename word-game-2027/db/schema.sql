@@ -22,7 +22,7 @@ ALTER TABLE players ADD COLUMN IF NOT EXISTS last_ip text;
 CREATE TABLE IF NOT EXISTS ip_bans (
   id         bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   ip         text        NOT NULL UNIQUE,
-  -- Whose address it was when the owner blocked it.
+  -- Whose address it was when the owner blocked it. They stay off the board until it is lifted.
   player_id  bigint      REFERENCES players(id),
   created_at timestamptz NOT NULL DEFAULT now()
 );
