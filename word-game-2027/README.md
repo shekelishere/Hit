@@ -56,7 +56,7 @@ Set the `OWNER_*` variables, then use **התחברות** on the home page with e
 - **Cutoff:** a word can be claimed through 31.12.2026 23:59:59 in Jerusalem. The check uses the database clock, inside the same SQL statement that writes the word, so browser clocks don't matter. Sign-up closes at the same moment.
 - **Names:** the full name must be unique, and the last name is optional. Signing in needs the same name that was used to sign up.
 - **One word each:** the word is saved the moment the player presses the button. The API withholds it until the 30 seconds are over, and refreshing the page resumes the same draw. A draw that starts before midnight finishes after it.
-- **No repeats:** words are drawn from those nobody has. Repeats start only after all 150 in `lib/words.ts` are taken.
+- **No repeats:** words are drawn from those nobody has. Repeats start only after every word in `lib/words.ts` is taken.
 - **Passwords** are hashed with scrypt, sessions are HTTP-only cookies, and repeated wrong passwords are blocked for 15 minutes.
 
 The board and word tabs refresh every 10 seconds.
