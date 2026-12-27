@@ -1,0 +1,210 @@
+import { currentPlayer, isOwner, type SessionPlayer } from "./auth";
+import { CUTOFF_OVERRIDE_ALLOWED, GAME_STARTS_AT, GAME_TIMEZONE } from "./config";
+import { query, transaction } from "./db";
+import { GameError, gameStarted } from "./errors";
+import type { BoardPlayer, CutoffOverride, GameClock, GameState, OwnerAction, OwnerState } from "./types";
+import { clean, validateWord } from "./validation";
+import { WORDS } from "./words";
+
+const REVEAL_SECONDS = 30;
+const REVEALING = `word_assigned_at + interval '${REVEAL_SECONDS} seconds' > clock_timestamp()`;
+/** Serialises word claims so two players can't draw the same word at once. */
+const CLAIM_LOCK = 20270101;
+
+/** The database clock decides everything; neither the browser's nor the web server's is trusted. */
+export async function getClock(): Promise<GameClock> {
+  const [row] = await query<{ now: Date; starts_at: Date; before: boolean; cutoff_override: CutoffOverride }>(
+    `SELECT t.now, t.starts_at, t.now < t.starts_at AS before, s.cutoff_override
+       FROM settings s,
+            (SELECT clock_timestamp() AS now, $1::timestamp AT TIME ZONE $2 AS starts_at) t`,
+    [GAME_STARTS_AT, GAME_TIMEZONE],
+  );
+  if (!row) throw new Error("The settings row is missing. Run `npm run db:setup`.");
+  const override = CUTOFF_OVERRIDE_ALLOWED ? row.cutoff_override : null;
+  return {
+    now: row.now.toISOString(),
+    startsAt: row.starts_at.toISOString(),
+    timezone: GAME_TIMEZONE,
+    open: override === "open" || (override !== "closed" && row.before),
+    override,
+  };
+}
+
+/** Locks a word to the player. Returns without changing anything if they already have one. */
+export async function claimWord(playerId: string) {
+  const { override } = await getClock();
+  if (override === "closed") {
+    const [player] = await query("SELECT 1 FROM players WHERE id = $1 AND word IS NOT NULL", [playerId]);
+    if (!player) throw gameStarted();
+    return;
+  }
+  await transaction(async (client) => {
+    await client.query("SELECT pg_advisory_xact_lock($1)", [CLAIM_LOCK]);
+    // The deadline is checked inside the same statement that writes the word.
+    // Unused words come first; repeats only start once the pool has run out.
+    const claimed = await client.query(
+      `UPDATE players SET word = (
+           SELECT w FROM unnest($2::text[]) AS w
+            ORDER BY EXISTS (SELECT 1 FROM players taken WHERE taken.word = w), random()
+            LIMIT 1),
+         word_assigned_at = clock_timestamp()
+       WHERE id = $1 AND word IS NULL
+         AND ($3 OR clock_timestamp() < $4::timestamp AT TIME ZONE $5)`,
+      [playerId, WORDS, override === "open", GAME_STARTS_AT, GAME_TIMEZONE],
+    );
+    if (claimed.rowCount) return;
+    const existing = await client.query("SELECT 1 FROM players WHERE id = $1 AND word IS NOT NULL", [playerId]);
+    if (!existing.rowCount) throw gameStarted();
+  });
+}
+
+type PlayerRow = {
+  id: string;
+  first_name: string;
+  last_name: string;
+  word: string | null;
+  revealing: boolean;
+  disqualified: boolean;
+};
+
+const toBoardPlayer = (row: PlayerRow): BoardPlayer => ({
+  id: row.id,
+  name: `${row.first_name} ${row.last_name}`,
+  word: row.revealing ? null : row.word,
+  revealing: row.revealing,
+  disqualified: row.disqualified,
+});
+
+const PLAYER_COLUMNS = `id, first_name, last_name, word, disqualified_at IS NOT NULL AS disqualified,
+  COALESCE(${REVEALING}, false) AS revealing`;
+
+export async function getState(): Promise<GameState> {
+  const [game, player] = await Promise.all([getClock(), currentPlayer()]);
+  if (!player) return { game, me: null, players: null };
+
+  const [row] = await query<PlayerRow & { reveal_at: Date | null }>(
+    `SELECT ${PLAYER_COLUMNS}, word_assigned_at + interval '${REVEAL_SECONDS} seconds' AS reveal_at
+       FROM players WHERE id = $1`,
+    [player.id],
+  );
+  const word = row.revealing ? null : row.word;
+  return {
+    game,
+    me: {
+      id: row.id,
+      firstName: row.first_name,
+      lastName: row.last_name,
+      isOwner: isOwner(player),
+      word,
+      revealAt: row.revealing ? row.reveal_at!.toISOString() : null,
+      disqualified: row.disqualified,
+    },
+    players: word === null ? null : await listPlayers(),
+  };
+}
+
+/** An owner who isn't playing stays off the board. */
+async function listPlayers(): Promise<BoardPlayer[]> {
+  const rows = await query<PlayerRow>(
+    `SELECT ${PLAYER_COLUMNS} FROM players
+      WHERE role <> 'owner' OR word IS NOT NULL
+      ORDER BY disqualified_at IS NOT NULL, first_name, last_name, id`,
+  );
+  return rows.map(toBoardPlayer);
+}
+
+export async function getOwnerState(): Promise<OwnerState> {
+  const [game, players, actions] = await Promise.all([
+    getClock(),
+    query<PlayerRow>(`SELECT ${PLAYER_COLUMNS} FROM players ORDER BY first_name, last_name, id`),
+    query<{
+      id: string;
+      player: string | null;
+      action: OwnerAction["action"];
+      old_value: string | null;
+      new_value: string | null;
+      created_at: Date;
+    }>(
+      `SELECT a.id, p.first_name || ' ' || p.last_name AS player, a.action, a.old_value, a.new_value, a.created_at
+         FROM owner_actions a LEFT JOIN players p ON p.id = a.player_id
+        ORDER BY a.id DESC LIMIT 20`,
+    ),
+  ]);
+  return {
+    game,
+    players: players.map(toBoardPlayer),
+    actions: actions.map((a) => ({
+      id: a.id,
+      player: a.player,
+      action: a.action,
+      oldValue: a.old_value,
+      newValue: a.new_value,
+      at: a.created_at.toISOString(),
+    })),
+  };
+}
+
+export async function updatePlayer(owner: SessionPlayer, playerId: string, body: unknown) {
+  const input = (body ?? {}) as Record<string, unknown>;
+  const word = "word" in input ? clean(input.word) : undefined;
+  const disqualified = input.disqualified;
+
+  if (word !== undefined) {
+    const problem = validateWord(word);
+    if (problem) throw new GameError(400, "INVALID", problem, { word: problem });
+  }
+  if (disqualified !== undefined && typeof disqualified !== "boolean") {
+    throw new GameError(400, "INVALID", "הערך של סטטוס הפסילה לא תקין");
+  }
+  if (!/^\d{1,18}$/.test(playerId)) throw new GameError(404, "NOT_FOUND", "השחקן לא נמצא");
+
+  await transaction(async (client) => {
+    const found = await client.query<{ word: string | null; disqualified: boolean }>(
+      "SELECT word, disqualified_at IS NOT NULL AS disqualified FROM players WHERE id = $1 FOR UPDATE",
+      [playerId],
+    );
+    const before = found.rows[0];
+    if (!before) throw new GameError(404, "NOT_FOUND", "השחקן לא נמצא");
+
+    const log = (action: string, oldValue: string | null, newValue: string | null) =>
+      client.query(
+        "INSERT INTO owner_actions (owner_id, player_id, action, old_value, new_value) VALUES ($1, $2, $3, $4, $5)",
+        [owner.id, playerId, action, oldValue, newValue],
+      );
+
+    if (word !== undefined && word !== before.word) {
+      // A word set by the owner skips the reveal: it is dated as if the 30 seconds had passed.
+      await client.query(
+        `UPDATE players SET word = $2,
+           word_assigned_at = COALESCE(word_assigned_at, now() - interval '${REVEAL_SECONDS} seconds')
+         WHERE id = $1`,
+        [playerId, word],
+      );
+      await log("set_word", before.word, word);
+    }
+    if (disqualified !== undefined && disqualified !== before.disqualified) {
+      await client.query("UPDATE players SET disqualified_at = CASE WHEN $2 THEN now() END WHERE id = $1", [
+        playerId,
+        disqualified,
+      ]);
+      await log(disqualified ? "disqualify" : "reinstate", null, null);
+    }
+  });
+}
+
+export async function setCutoffOverride(owner: SessionPlayer, value: unknown) {
+  if (!CUTOFF_OVERRIDE_ALLOWED) {
+    throw new GameError(403, "OVERRIDE_DISABLED", "שינוי מועד הסגירה זמין רק בסביבת בדיקות");
+  }
+  if (value !== "auto" && value !== "open" && value !== "closed") {
+    throw new GameError(400, "INVALID", "ערך לא תקין");
+  }
+  await transaction(async (client) => {
+    const before = await client.query<{ cutoff_override: string }>("SELECT cutoff_override FROM settings FOR UPDATE");
+    await client.query("UPDATE settings SET cutoff_override = $1", [value]);
+    await client.query(
+      "INSERT INTO owner_actions (owner_id, action, old_value, new_value) VALUES ($1, 'cutoff_override', $2, $3)",
+      [owner.id, before.rows[0].cutoff_override, value],
+    );
+  });
+}

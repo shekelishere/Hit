@@ -1,0 +1,74 @@
+# משחק המילים 2027
+
+A Hebrew (RTL) web game. Each player gets one forbidden word for 2027, locked to their name. Registration closes when the game starts.
+
+Next.js (App Router) and PostgreSQL. No other services.
+
+## Run locally
+
+Needs Node 22+ and a Postgres database.
+
+```bash
+cd word-game-2027
+npm install
+cp .env.example .env.local   # fill in DATABASE_URL and the OWNER_* values
+npm run db:setup             # creates the tables; safe to run again
+npm run dev                  # http://localhost:3000
+```
+
+## Environment variables
+
+| Variable | Meaning |
+| --- | --- |
+| `DATABASE_URL` | Postgres connection string. `POSTGRES_URL` also works. |
+| `OWNER_FIRST_NAME`, `OWNER_LAST_NAME`, `OWNER_PASSWORD` | The owner account. All three are required for the owner panel to exist. |
+| `GAME_STARTS_AT` | Game start and registration cutoff, as local time. Default `2027-01-01T00:00:00`. |
+| `GAME_TIMEZONE` | Time zone of `GAME_STARTS_AT`. Default `Asia/Jerusalem`. |
+| `ALLOW_CUTOFF_OVERRIDE` | `true` lets the owner force registration open or closed, for testing. Always ignored when `VERCEL_ENV=production`. |
+
+## Deploy to Vercel
+
+1. Import the repository and set **Root Directory** to `word-game-2027`.
+2. Add a Postgres database from the Vercel Marketplace (Neon sets `DATABASE_URL` for you).
+3. Add the three `OWNER_*` variables. Leave `ALLOW_CUTOFF_OVERRIDE` out of Production.
+4. Deploy. The build creates the tables before it builds the app.
+
+Give Preview deployments their own database. A preview with the override switched on writes to whatever database it is connected to.
+
+Supabase works too. If the connection fails on its certificate, add `?uselibpqcompat=true&sslmode=require` to the URL.
+
+## The owner
+
+Set the `OWNER_*` variables, then use **התחברות** on the home page with exactly those details. The account is created on first sign-in, and a **ניהול המשחק** link leads to `/owner`.
+
+- The owner's name can't be registered by anyone else. If somebody took it before you set the variables, your first sign-in takes the account over, including any word it has, and signs them out.
+- To change the password, change `OWNER_PASSWORD`, redeploy and sign in. That signs out the owner's other sessions.
+- The owner can play like anyone else, and appears on the board only once they have a word.
+- The owner can change or assign any player's word at any time, including after the cutoff, and can disqualify or reinstate players. Every action is saved in `owner_actions`.
+
+## How the rules are enforced
+
+- **Cutoff:** a word can be claimed through 31.12.2026 23:59:59 in Jerusalem. The check uses the database clock, inside the same SQL statement that writes the word, so browser clocks don't matter. Sign-up closes at the same moment.
+- **One word each:** the word is saved the moment the player presses the button. The API withholds it until the 30 seconds are over, and refreshing the page resumes the same draw. A draw that starts before midnight finishes after it.
+- **No repeats:** words are drawn from those nobody has. Repeats start only after all 150 in `lib/words.ts` are taken.
+- **Passwords** are hashed with scrypt, sessions are HTTP-only cookies, and repeated wrong passwords are blocked for 15 minutes.
+
+The board and word tabs refresh every 10 seconds.
+
+## Where to change things
+
+| What | Where |
+| --- | --- |
+| Word pool | `lib/words.ts` |
+| Rules text | `components/Rules.tsx` |
+| Draw length | `REVEAL_SECONDS` in `lib/game.ts` and `DURATION` in `components/Ceremony.tsx` |
+| Colours and type | top of `app/globals.css` |
+
+## Tests
+
+```bash
+npm run build
+TEST_DATABASE_URL=postgres://… npm test
+```
+
+The tests start the built app against a real Postgres database, in temporary schemas named `t_open` and `t_cutoff` that they drop and recreate. Use a test database.
