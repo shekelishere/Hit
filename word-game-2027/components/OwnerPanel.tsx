@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import type { CutoffOverride, OwnerAction, OwnerPlayer, OwnerState } from "@/lib/types";
+import type { CutoffOverride, GameClock, OwnerAction, OwnerPlayer, OwnerState } from "@/lib/types";
 import { validateWord } from "@/lib/validation";
 import { api, ApiError } from "./api";
 import { deadlineText } from "./Countdown";
@@ -20,6 +20,7 @@ function describe({ action, player, oldValue, newValue }: OwnerAction) {
   if (action === "disqualify") return `${player}: נפסל`;
   if (action === "reinstate") return `${player}: הפסילה בוטלה`;
   if (action === "reset_password") return `${player}: הסיסמה אופסה`;
+  if (action === "clear_word") return `${player}: המילה "${oldValue}" נמחקה`;
   if (action === "set_word") {
     return oldValue ? `${player}: המילה שונתה מ"${oldValue}" ל"${newValue}"` : `${player}: נקבעה המילה "${newValue}"`;
   }
@@ -115,6 +116,7 @@ export function OwnerPanel({ initial }: { initial: OwnerState }) {
             <OwnerRow
               key={player.id}
               player={player}
+              game={game}
               onChange={(change) => send(`owner/players/${player.id}`, "PATCH", change)}
               onReset={() => resetPassword(player.id)}
             />
@@ -148,17 +150,20 @@ export function OwnerPanel({ initial }: { initial: OwnerState }) {
 
 function OwnerRow({
   player,
+  game,
   onChange,
   onReset,
 }: {
   player: OwnerPlayer;
-  onChange: (change: { word: string } | { disqualified: boolean }) => Promise<boolean>;
+  game: GameClock;
+  onChange: (change: { word: string | null } | { disqualified: boolean }) => Promise<boolean>;
   onReset: () => Promise<string | null>;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
-  const [resetting, setResetting] = useState(false);
+  const [panel, setPanel] = useState<"delete" | "password" | null>(null);
+  const toggle = (name: typeof panel) => setPanel(panel === name ? null : name);
 
   async function change(value: Parameters<typeof onChange>[0]) {
     setPending(true);
@@ -194,6 +199,16 @@ function OwnerRow({
             <button type="button" className="button button-small button-quiet" onClick={() => setDraft(player.word ?? "")}>
               {player.word ? "לשנות מילה" : "לקבוע מילה"}
             </button>
+            {player.word && (
+              <button
+                type="button"
+                className="button button-small button-quiet"
+                aria-expanded={panel === "delete"}
+                onClick={() => toggle("delete")}
+              >
+                למחוק מילה
+              </button>
+            )}
             <button
               type="button"
               className={player.disqualified ? "button button-small button-quiet" : "button button-small button-danger"}
@@ -206,8 +221,8 @@ function OwnerRow({
               <button
                 type="button"
                 className="button button-small button-quiet"
-                aria-expanded={resetting}
-                onClick={() => setResetting(!resetting)}
+                aria-expanded={panel === "password"}
+                onClick={() => toggle("password")}
               >
                 לאפס סיסמה
               </button>
@@ -245,7 +260,31 @@ function OwnerRow({
           </div>
         </form>
       )}
-      {resetting && <PasswordReset name={player.name} onReset={onReset} onClose={() => setResetting(false)} />}
+      {panel === "delete" && player.word && (
+        <div className="owner-confirm">
+          <p>
+            למחוק את המילה &quot;<bdi>{player.word}</bdi>&quot; של <bdi>{player.name}</bdi>?{" "}
+            {game.open
+              ? `אחרי המחיקה אפשר יהיה להגריל מילה אחרת, עד ${deadlineText(game)}.`
+              : "ההרשמה סגורה, אז אי אפשר יהיה להגריל מילה אחרת. אפשר לקבוע מילה חדשה מכאן."}
+          </p>
+          <div className="owner-buttons">
+            <button
+              type="button"
+              className="button button-small button-danger"
+              disabled={pending}
+              autoFocus
+              onClick={async () => (await change({ word: null })) && setPanel(null)}
+            >
+              למחוק מילה
+            </button>
+            <button type="button" className="button button-small button-quiet" onClick={() => setPanel(null)}>
+              לבטל
+            </button>
+          </div>
+        </div>
+      )}
+      {panel === "password" && <PasswordReset name={player.name} onReset={onReset} onClose={() => setPanel(null)} />}
     </li>
   );
 }
@@ -279,7 +318,7 @@ function PasswordReset({
   }
 
   return (
-    <div className="owner-reset">
+    <div className="owner-confirm">
       {password === null ? (
         <>
           <p>

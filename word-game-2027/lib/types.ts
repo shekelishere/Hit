@@ -40,7 +40,7 @@ export type GameState = {
 export type OwnerAction = {
   id: string;
   player: string | null;
-  action: "set_word" | "disqualify" | "reinstate" | "reset_password" | "cutoff_override";
+  action: "set_word" | "clear_word" | "disqualify" | "reinstate" | "reset_password" | "cutoff_override";
   oldValue: string | null;
   newValue: string | null;
   at: string;

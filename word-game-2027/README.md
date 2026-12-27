@@ -45,6 +45,7 @@ Set the `OWNER_*` variables, then use **התחברות** on the home page with e
 - To change the password, change `OWNER_PASSWORD`, redeploy and sign in. That signs out the owner's other sessions.
 - The owner can play like anyone else, and appears on the board only once they have a word.
 - The owner can change or assign any player's word at any time, including after the cutoff, and can disqualify or reinstate players.
+- **למחוק מילה** removes a player's word. While registration is open they can draw again and get a different one. After the cutoff they can't draw, so the owner has to assign a word.
 - **לאפס סיסמה** gives a player who forgot their password a new random one. It is shown once, so send it to them privately. It signs out their devices, and it stays their password. The owner's own password comes only from `OWNER_PASSWORD`.
 - Every action is saved in `owner_actions`.
 

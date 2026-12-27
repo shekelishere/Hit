@@ -129,6 +129,37 @@ test("owner changes a word and toggles disqualification, and players see it", as
   assert.deepEqual(log.map((row) => row.action), ["set_word", "disqualify", "reinstate"]);
 });
 
+test("owner deletes a word and the player draws a different one", async () => {
+  const player = await join("חוזרת");
+  await player.claim();
+  await db.finishReveals();
+  const { id, word } = (await player.state()).me;
+  const boss = await owner();
+
+  // Leave the deleted word as the only one nobody holds, so a plain draw would pick it again.
+  const { WORDS } = await import("../lib/words.ts");
+  const fillers = WORDS.filter((w) => w !== word);
+  await db.query(
+    `INSERT INTO players (first_name, last_name, name_key, password_hash, word, word_assigned_at)
+     SELECT 'מילוי', w, 'filler ' || w, '', w, now() FROM unnest($1::text[]) w`,
+    [fillers],
+  );
+  assert.equal((await boss.send("PATCH", `owner/players/${id}`, { word: null })).status, 200);
+  const cleared = await player.state();
+  assert.equal(cleared.me.word, null);
+  assert.equal(cleared.me.revealAt, null);
+  assert.equal(cleared.players, null);
+
+  await db.query("DELETE FROM players WHERE name_key = $1", [`filler ${fillers[0]}`]);
+  assert.equal((await player.claim()).status, 200);
+  await db.finishReveals();
+  assert.equal((await player.state()).me.word, fillers[0]);
+  await db.query("DELETE FROM players WHERE name_key LIKE 'filler %'");
+
+  const log = await db.query("SELECT action, old_value FROM owner_actions WHERE player_id = $1", [id]);
+  assert.deepEqual(log, [{ action: "clear_word", old_value: word }]);
+});
+
 test("owner resets a forgotten password: the new one works, the old one and old sessions don't", async () => {
   const player = await join("שכחן");
   await player.claim();

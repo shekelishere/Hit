@@ -55,6 +55,12 @@ test("after the cutoff: no sign-up, no word, but locked players keep theirs", as
   assert.equal(state.me.word, word);
   assert.ok(state.players.length >= 2);
   assert.equal((await returning.claim()).body.me.word, word);
+
+  // Deleting a word after the cutoff doesn't reopen the draw.
+  const boss = client(closed.origin);
+  await boss.signIn(OWNER);
+  await boss.send("PATCH", `owner/players/${state.me.id}`, { word: null });
+  assert.equal((await returning.claim()).status, 403);
 });
 
 test("the QA override works in testing and is ignored on Vercel production", async () => {

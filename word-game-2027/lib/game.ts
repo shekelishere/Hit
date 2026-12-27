@@ -42,10 +42,14 @@ export async function claimWord(playerId: string) {
     await client.query("SELECT pg_advisory_xact_lock($1)", [CLAIM_LOCK]);
     // The deadline is checked inside the same statement that writes the word.
     // Unused words come first; repeats only start once the pool has run out.
+    // A word the owner deleted counts as used for that player, so a redraw gives a different one.
     const claimed = await client.query(
       `UPDATE players SET word = (
            SELECT w FROM unnest($2::text[]) AS w
-            ORDER BY EXISTS (SELECT 1 FROM players taken WHERE taken.word = w), random()
+            ORDER BY EXISTS (SELECT 1 FROM players taken WHERE taken.word = w)
+                  OR EXISTS (SELECT 1 FROM owner_actions a
+                              WHERE a.player_id = $1 AND a.action = 'clear_word' AND a.old_value = w),
+                     random()
             LIMIT 1),
          word_assigned_at = clock_timestamp()
        WHERE id = $1 AND word IS NULL
@@ -148,10 +152,11 @@ export async function getOwnerState(): Promise<OwnerState> {
 
 export async function updatePlayer(owner: SessionPlayer, playerId: string, body: unknown) {
   const input = (body ?? {}) as Record<string, unknown>;
-  const word = "word" in input ? clean(input.word) : undefined;
+  // null deletes the word, which lets the player draw again while registration is open.
+  const word = !("word" in input) ? undefined : input.word === null ? null : clean(input.word);
   const disqualified = input.disqualified;
 
-  if (word !== undefined) {
+  if (typeof word === "string") {
     const problem = validateWord(word);
     if (problem) throw new GameError(400, "INVALID", problem, { word: problem });
   }
@@ -174,7 +179,11 @@ export async function updatePlayer(owner: SessionPlayer, playerId: string, body:
         [owner.id, playerId, action, oldValue, newValue],
       );
 
-    if (word !== undefined && word !== before.word) {
+    if (word === null && before.word !== null) {
+      await client.query("UPDATE players SET word = NULL, word_assigned_at = NULL WHERE id = $1", [playerId]);
+      await log("clear_word", before.word, null);
+    }
+    if (typeof word === "string" && word !== before.word) {
       // A word set by the owner skips the reveal: it is dated as if the 30 seconds had passed.
       await client.query(
         `UPDATE players SET word = $2,

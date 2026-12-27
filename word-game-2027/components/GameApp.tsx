@@ -22,7 +22,8 @@ export function GameApp({ initial }: { initial: GameState }) {
 
   // Signing in on a second device can land in the middle of a reveal.
   if (me?.revealAt && !ceremony) setCeremony(true);
-  if (!me && ceremony) setCeremony(false);
+  // Signed out, or the owner deleted the word while it was on screen.
+  if (ceremony && !me?.revealAt && !me?.word) setCeremony(false);
 
   async function signOut() {
     await api("auth/sign-out", "POST");

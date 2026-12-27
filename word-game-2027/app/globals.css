@@ -813,7 +813,7 @@ form .form-message {
 
 .owner-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 23.5rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 18rem;
   align-items: center;
   gap: 0.75rem 1.5rem;
   padding-block: 1rem;
@@ -834,8 +834,13 @@ form .form-message {
   gap: 0.5rem;
 }
 
+.owner-row > .owner-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
 .owner-row > .owner-buttons .button {
-  flex: 1;
+  width: 100%;
   padding-inline: 0.5rem;
 }
 
@@ -850,7 +855,7 @@ form .form-message {
   padding-top: 0.35rem;
 }
 
-.owner-reset {
+.owner-confirm {
   grid-column: 1 / -1;
   display: grid;
   gap: 1rem;
