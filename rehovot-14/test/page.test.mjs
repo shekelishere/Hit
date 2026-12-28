@@ -107,7 +107,7 @@ test("after the first look only the newest positions are fetched, and a hidden t
 const states = [
   ["waiting to leave", { at: "2026-12-24 09:08", hash: "#14-34576" }, /Timetable/, /^Due at 09:1\d$/, /waiting at Weisgal Center and leaves at 09:10/, /1 bus of this line on the road/],
   ["not left yet", { at: "2026-12-24 08:57", hash: "#14-36411" }, /Timetable/, /by the timetable$/, /leaves Weisgal Center at 09:10\. Once it sets off/, /on the road/],
-  ["bus went silent", { scenario: "silent" }, /Estimate/, /^Expected about 09:[01]\d$/, /stopped sending its position 8 min ago near/, /buses of this line on the road/],
+  ["bus went silent", { scenario: "silent" }, /Estimate/, /^Expected about 09:[01]\d$/, /stopped sending its position 8 min ago near/, /1 bus of this line on the road/],
   ["feed running late", { scenario: "lag" }, /Estimate/, /^Expected about 09:[01]\d$/, /^Its last known position is from 17 min ago near/, /^Live positions are running about 17 min late today\./],
   ["bus never seen", { scenario: "empty" }, /Timetable/, /^Due at 09:02 by the timetable$/, /not sending its position\. It may be late, or not running/, /No bus of this line is sending/],
   ["feed down", { scenario: "down" }, /Timetable/, /^Due at 09:02 by the timetable$/, /was due to leave Weisgal Center at 08:40/, /^Live positions are not loading\. These times are from the timetable\. Next try in \d+ s\.$/],
