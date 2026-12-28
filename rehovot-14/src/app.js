@@ -88,7 +88,7 @@
     return second && first.at.d - from.d < 1500 ? `to ${first.name}, then ${second.name}` : `to ${first.name}`;
   }
 
-  let buses = [], live = {}, feed = { state: "connecting" }, fails = 0, timer = 0, asking = null;
+  let buses = [], feed = { state: "connecting" }, fails = 0, timer = 0, asking = null;
 
   async function poll() {
     clearTimeout(timer);
@@ -111,22 +111,6 @@
     $("refresh").removeAttribute("aria-busy");
     timer = setTimeout(poll, 1000 * (fails ? feed.retry - now() : EVERY));
     draw();
-  }
-
-  /* Today's departures can differ from the usual week, for example on the eve of a holiday. */
-  async function checkTimetable() {
-    const { date } = wall(now()), saved = memory.get("day");
-    if (live[date]) return;
-    if (saved?.date === date) { live = { [date]: saved.sides }; return; }
-    try {
-      const sides = await Feed.timetable(route, date, new AbortController().signal);
-      if (!sides) return;
-      live = { [date]: sides };
-      memory.set("day", { date, sides });
-      drawChoice();
-    } catch (problem) {
-      console.warn("Timetable check:", problem.message);
-    }
   }
 
   let ring = null, drawn = { wait: null, at: new Map() }, frame = 0;
@@ -175,8 +159,8 @@
   function explain(list, t) {
     const next = list[0];
     if (!next) {
-      const later = Engine.nextServiceDay(dir, stop, t, live);
-      const today = Engine.departures(dir, wall(t).date, live).length;
+      const later = Engine.nextServiceDay(dir, stop, t);
+      const today = Engine.departures(dir, wall(t).date).length;
       return [today ? "No more buses today" : `No buses today, ${dayName(wall(t).date)}`,
         later ? `The first one on ${later.days === 1 ? `${dayName(later.date)}, tomorrow,` : dayName(later.date)} is at ${clock(later.at)}.` : "The timetable has no buses in the next days."];
     }
@@ -190,7 +174,7 @@
     if (next.kind === "silent" && next.bus) {
       const place = Engine.whereabouts(dir, next.bus.d, stop);
       const ago = `${ageOf(next.bus, t)} ago near ${spaced(place.next.en)}, so the time is an estimate.`;
-      return [`Expected about ${at}`, feed.state === "ok" ? `This bus stopped sending its position ${ago}` : `Its last known position is from ${ago}`];
+      return [`Expected about ${at}`, feed.state === "ok" && !behind ? `This bus stopped sending its position ${ago}` : `Its last known position is from ${ago}`];
     }
     if (next.kind === "silent") return [`Due at ${at} by the timetable`, "It should be on the road by now but is not sending its position. It may be late, or not running."];
     if (feed.state === "ok" && next.start > t) return [`Due at ${at} by the timetable`, `It leaves Weisgal Center at ${clock(next.start)}. Once it sets off you can follow it here.`];
@@ -212,13 +196,14 @@
       const wait = Math.max(0, Math.ceil(feed.retry - t));
       return `Live positions are not loading. ${basis} Next try ${wait < 5 ? "now" : `in ${wait < 90 ? `${Math.ceil(wait / 5) * 5} s` : plural(Math.round(wait / 60), "minute")}`}.`;
     }
+    if (behind) return `Live positions are running about ${Math.round(behind / 60)} min late today. The page keeps checking.`;
     if (bus) return `Position sent ${ageOf(bus, t)} ago.`;
     const moving = buses.filter((b) => !b.waiting && !b.finished && !b.stale && !b.lost).length;
     if (!list.length) return `Checked at ${clock(feed.at)}.`;
     return `Checked at ${clock(feed.at)}. ${moving ? `${moving} ${moving === 1 ? "bus" : "buses"} of this line on the road.` : "No bus of this line is sending its position."}`;
   }
 
-  let spoken = null, list = [];
+  let spoken = null, list = [], behind = 0;
 
   /* Tells screen readers about the moments that matter, not every tick. */
   function announce(t) {
@@ -235,7 +220,9 @@
     const t = now(), works = feed.state === "ok" && feed.of === dir;
     // positions keep ageing while the feed is unreachable
     const known = feed.of === dir ? buses.filter((b) => t - b.seenAt < 2400).map((b) => ({ ...b, stale: t - b.seenAt > Engine.STALE })) : [];
-    list = Engine.arrivals(dir, stop, known, t, live, works);
+    const newest = Math.max(...known.map((b) => b.seenAt)); // if even this is old, the feed is late, not the buses
+    behind = works && known.length && t - newest > Engine.STALE ? t - newest : 0;
+    list = Engine.arrivals(dir, stop, known, t, null, works && !behind);
     const next = list[0], followed = next?.kind === "live" ? next.bus : null;
 
     const wait = $("minutes");
@@ -247,7 +234,7 @@
         wait.replaceChildren(make("span", { className: "kind" }, parts[0]), make("b", { className: size }, text), " ", make("span", { className: "unit" }, unit), " ", make("span", { className: "then" }, parts[3]));
       }
     } else {
-      const later = Engine.nextServiceDay(dir, stop, t, live);
+      const later = Engine.nextServiceDay(dir, stop, t);
       const shown = later ? `later|${later.at}` : "none";
       if (wait.dataset.shown !== shown) {
         wait.dataset.shown = shown;
@@ -336,17 +323,13 @@
 
   function drawTimes() {
     const { date } = wall(now()), today = weekday(date), groups = dayGroups();
-    const special = live[date]?.[dir.side], usual = groups.find((g) => g.days.includes(today));
+    const usual = groups.find((g) => g.days.includes(today));
     const tabs = groups.filter((g) => g.starts.length).map((g) => ({ id: g.days[0], label: g.label, starts: g.starts, today: g === usual }));
-    if (special && special.join() !== usual.key) {
-      tabs.forEach((tab) => { tab.today = false; });
-      tabs.unshift({ id: "today", label: "Today", starts: special, today: true });
-    }
     const open = tabs.find((tab) => tab.id === day) ?? tabs.find((tab) => tab.today) ?? tabs[0];
     $("days").replaceChildren(...tabs.map((tab) => make("button", {
       type: "button", "aria-pressed": String(tab === open),
       onclick: () => { day = tab.id; drawTimes(); $("days").querySelector("[aria-pressed=true]").focus(); },
-    }, tab.today && tab.id !== "today" ? `${tab.label} (today)` : tab.label)));
+    }, tab.today ? `${tab.label} (today)` : tab.label)));
 
     const hours = new Map();
     for (const m of open.starts) {
@@ -535,12 +518,11 @@
   restore();
   drawChoice();
   poll();
-  checkTimetable();
   let dateShown = wall(now()).date;
   setInterval(() => {
     if (document.hidden) return;
     const { date } = wall(now());
-    if (date !== dateShown) { dateShown = date; drawTimes(); checkTimetable(); }
+    if (date !== dateShown) { dateShown = date; drawTimes(); }
     draw();
   }, 1000);
 })();

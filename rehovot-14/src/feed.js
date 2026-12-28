@@ -41,21 +41,5 @@ const Feed = (() => {
     return [...known.values()];
   }
 
-  /* Departures planned for one date, as minutes after midnight per side of the line. */
-  async function timetable(route, date, signal) {
-    const rides = await get("gtfs_rides", {
-      gtfs_route__date_from: date,
-      gtfs_route__date_to: date,
-      gtfs_route__line_refs: route.map((dir) => dir.lineRef).join(","),
-      limit: 400,
-    }, signal);
-    if (!rides.length) return null;
-    const midnight = Engine.epochOf(date, 0);
-    return Object.fromEntries(route.map((dir) => {
-      const starts = rides.filter((r) => +r.gtfs_route__line_ref === dir.lineRef).map((r) => Math.round((seconds(r.start_time) - midnight) / 60));
-      return [dir.side, [...new Set(starts)].sort((a, b) => a - b)];
-    }));
-  }
-
-  return { positions, timetable };
+  return { positions };
 })();

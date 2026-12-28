@@ -30,7 +30,7 @@ function positions(dir, now, scenario) {
   for (const m of dir.week[Engine.weekday(date)]) {
     const start = Engine.epochOf(date, m * 60);
     if (start < now - 3400 || start > now + 600) continue;
-    const until = scenario === "silent" && start < now ? now - 480 : now - 40;
+    const until = scenario === "lag" ? now - 1020 : scenario === "silent" && m === 520 ? now - 480 : now - 40;
     rows.push(...rowsFor(dir, { start, from: Math.max(start - 300, now - 2400), to: until, plate: String(7000000 + m), pace: PACE, seed: m })
       .map((row, i) => ({ ...row, id: dir.lineRef * 1e6 + m * 1000 + Math.round((now - 2400) / 60) % 7 + i })));
   }
@@ -107,7 +107,8 @@ test("after the first look only the newest positions are fetched, and a hidden t
 const states = [
   ["waiting to leave", { at: "2026-12-24 09:08", hash: "#14-34576" }, /Timetable/, /^Due at 09:1\d$/, /waiting at Weisgal Center and leaves at 09:10/, /1 bus of this line on the road/],
   ["not left yet", { at: "2026-12-24 08:57", hash: "#14-36411" }, /Timetable/, /by the timetable$/, /leaves Weisgal Center at 09:10\. Once it sets off/, /on the road/],
-  ["bus went silent", { scenario: "silent" }, /Estimate/, /^Expected about 09:[01]\d$/, /stopped sending its position 8 min ago near/, /No bus of this line is sending/],
+  ["bus went silent", { scenario: "silent" }, /Estimate/, /^Expected about 09:[01]\d$/, /stopped sending its position 8 min ago near/, /buses of this line on the road/],
+  ["feed running late", { scenario: "lag" }, /Estimate/, /^Expected about 09:[01]\d$/, /^Its last known position is from 17 min ago near/, /^Live positions are running about 17 min late today\./],
   ["bus never seen", { scenario: "empty" }, /Timetable/, /^Due at 09:02 by the timetable$/, /not sending its position\. It may be late, or not running/, /No bus of this line is sending/],
   ["feed down", { scenario: "down" }, /Timetable/, /^Due at 09:02 by the timetable$/, /was due to leave Weisgal Center at 08:40/, /^Live positions are not loading\. These times are from the timetable\. Next try in \d+ s\.$/],
   ["feed slow", { scenario: "hang" }, /Timetable/, /^Due at 09:02 by the timetable$/, /Weisgal Center at 08:40/, /Looking for the buses/],
@@ -312,7 +313,7 @@ test("the stop list opens up and folds back", async () => {
   await app.close();
 });
 
-test("timetable: day tabs, today marked, and a special day from the live timetable", async () => {
+test("timetable: day tabs, today marked", async () => {
   const app = await open(), { page } = app, tabs = page.locator("#days button");
   assert.deepEqual(await tabs.allInnerTexts(), ["Sunday to Thursday (today)", "Friday"]);
   assert.equal(await page.locator("#hours .next").innerText(), "02");
@@ -321,12 +322,23 @@ test("timetable: day tabs, today marked, and a special day from the live timetab
   assert.equal(await page.locator("#hours .next").count(), 0);
   assert.match(await app.text("#times-note"), /No buses on Saturday/);
   await app.close();
-  const rides = ["09:20", "10:20"].map((clock) => ({ gtfs_route__line_ref: 42026, start_time: new Date(moment(`2026-12-24 ${clock}`) * 1000).toISOString() }));
-  const special = await open({ rides, scenario: "empty" });
-  assert.deepEqual(await special.page.locator("#days button").allInnerTexts(), ["Today", "Sunday to Thursday", "Friday"]);
-  assert.equal(await special.page.locator("#hours dd span").count(), 2);
-  assert.match(await special.text("#lead"), /^Due at 09:42/);
-  await special.close();
+});
+
+test("a feed whose own timetable is blank never replaces ours", async () => {
+  const app = await open({ at: "2026-12-28 15:26", scenario: "empty", rides: Array(92).fill({ gtfs_route__line_ref: 42026, start_time: null }) });
+  await app.page.evaluate(() => localStorage.setItem("line14.day", '{"date":"2026-12-28","sides":{"1":[null],"2":[null]}}'));
+  await app.page.reload();
+  await app.pass(65_000);
+  assert.match(await app.text("#lead"), /^Due at 15:\d\d by the timetable$/);
+  assert.ok(app.asked.every((q) => q.table === "siri_vehicle_locations"));
+  await app.close();
+});
+
+test("the time keeps moving for ten minutes without touching the page", async () => {
+  const app = await open(), seen = new Set();
+  for (let i = 0; i < 20; i++) { await app.pass(30_000); seen.add(await app.text("#minutes")); assert.match(await app.text("#minutes"), /Live/); }
+  assert.ok(seen.size >= 9, `${seen.size} different readings`);
+  await app.close();
 });
 
 test("light and dark: follows the device, can be overridden, and is remembered", async () => {

@@ -209,7 +209,7 @@ const Engine = (() => {
 
   /* When this bus reaches a point on the loop, or null if it has already gone by. */
   function reaches(dir, bus, d, now) {
-    if (bus.waiting) return Math.max(bus.start + dir.leaves, now) + dir.timeAt(d) * dir.traffic(now);
+    if (bus.waiting) return (bus.stale ? bus.start + dir.leaves : Math.max(bus.start + dir.leaves, now)) + dir.timeAt(d) * dir.traffic(now);
     if (bus.finished || bus.d > d + 25) return null;
     return bus.seenAt + (dir.timeAt(d) - dir.timeAt(bus.d)) * dir.traffic(now);
   }
@@ -222,7 +222,7 @@ const Engine = (() => {
     return Math.min(dir.length, dir.distanceAt(dir.timeAt(bus.d) + ahead));
   }
 
-  /* Departures for a date, in minutes after midnight. `live` holds dates fetched from the feed. */
+  /* Departures for a date, in minutes after midnight. `live` can replace single dates. */
   function departures(dir, date, live) {
     return live?.[date]?.[dir.side] ?? dir.week[weekday(date)] ?? [];
   }
