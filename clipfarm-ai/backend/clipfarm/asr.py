@@ -53,11 +53,21 @@ def list_models() -> list[dict]:
     return sorted(out, key=lambda m: (m["rank"], -m["size"]))
 
 
+_starts: dict[str, bool] = {}
+
+
 def server_path() -> str | None:
+    """None when it is missing or cannot start, for example without a Vulkan driver. Then the processor is used."""
     try:
-        return tool("whisper-server")
+        path = tool("whisper-server")
     except MediaError:
         return None
+    if path not in _starts:
+        try:
+            _starts[path] = subprocess.run([path, "--help"], capture_output=True, stdin=subprocess.DEVNULL, timeout=60, **popen_kw()).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            _starts[path] = False
+    return path if _starts[path] else None
 
 
 _gpu: dict[str, bool] = {}
@@ -88,7 +98,7 @@ def resolve(s: Settings) -> dict:
     if s.asr_engine in ("auto", "whisper.cpp") and srv:
         return {"ready": True, "engine": "whisper.cpp", "gpu": has_gpu(srv), "model": model}
     if s.asr_engine == "whisper.cpp":
-        return {"ready": False, "reason": "whisper-server was not found in the tools folder. Run Install.bat again."}
+        return {"ready": False, "reason": "whisper-server is missing from the tools folder or cannot start. Update the graphics driver and run Install.bat again."}
     if python_available():
         return {"ready": True, "engine": "python", "gpu": False, "model": model}
     return {"ready": False, "reason": "No speech recognition engine is installed. Run Install.bat again."}

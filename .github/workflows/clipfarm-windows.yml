@@ -1,0 +1,39 @@
+# Installs ClipFarm AI on a clean Windows machine and processes a small video with it.
+name: clipfarm-windows
+on:
+  push:
+    paths: ['clipfarm-ai/**', '.github/workflows/clipfarm-windows.yml']
+permissions:
+  contents: read
+jobs:
+  install-and-run:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v6
+      - name: Copy to a folder with a Hebrew name and a space
+        shell: pwsh
+        run: |
+          $d = 'D:\קליפ פארם'
+          Copy-Item clipfarm-ai $d -Recurse
+          "APP=$d" >> $env:GITHUB_ENV
+      - name: Install.bat
+        shell: pwsh
+        run: |
+          cmd /c "`"$env:APP\Install.bat`" -NoLanguageModel < nul"
+          if (-not (Test-Path "$env:APP\models\ggml-ivrit-large-v3-turbo.bin")) { exit 1 }
+      - name: Install.bat again (must skip finished steps)
+        shell: pwsh
+        run: cmd /c "`"$env:APP\Install.bat`" -NoLanguageModel < nul"
+      - name: Automated tests
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          & "$env:APP\.venv\Scripts\python.exe" -m pip install -q -r "$env:APP\backend\requirements-dev.txt"
+          cd "$env:APP\backend"; & "$env:APP\.venv\Scripts\python.exe" -X utf8 -m pytest -q
+      - name: Import, transcribe, find clips, export
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: '& "$env:APP\.venv\Scripts\python.exe" -X utf8 "$env:APP\backend\tests\smoke.py" $env:APP "D:\בדיקה 1"'
