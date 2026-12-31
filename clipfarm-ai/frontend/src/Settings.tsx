@@ -42,11 +42,12 @@ export function SettingsPage({ engines, reload }: { engines: Engines | null; rel
         {num('segment_seconds', 'File length while recording (seconds)', 'Short files limit what a power cut can damage.')}
       </Sec>
       <Sec title="Hebrew transcription" note={engines && (engines.speech.ready ? `Ready: ${engines.speech.model} on the ${engines.speech.gpu ? 'graphics card' : 'processor'}.` : engines.speech.reason)}>
-        {pick('asr_engine', 'Engine', [['auto', 'Automatic'], ['whisper-cli', 'whisper.cpp program'], ['python', 'Processor only'], ['off', 'Off']])}
+        {pick('asr_engine', 'Engine', [['auto', 'Automatic'], ['whisper.cpp', 'whisper.cpp program'], ['python', 'Processor only'], ['off', 'Off']])}
         {pick('whisper_model', 'Model', [['', 'Automatic (best installed)'], ...(engines?.speech_models.map((m) => [m.path, `${m.name} (${size(m.size)})`] as [string, string]) ?? [])])}
         {pick('asr_scope', 'Transcribe', [['auto', 'Automatic'], ['full', 'Whole stream'], ['smart', 'Only around loud moments']], 'Automatic uses the whole stream on a graphics card, and loud moments only for long videos on the processor.')}
         {pick('language', 'Language', [['he', 'Hebrew (with English words)'], ['en', 'English'], ['auto', 'Detect']])}
         {num('asr_threads', 'Processor threads')}
+        <Wide>{text('asr_prompt', 'Spelling examples for slang', 'Helps the model write swearing and slang as spoken. Add names or phrases the streamer uses often. Empty turns it off.')}</Wide>
         <F label="Audio track to analyse" hint="If OBS records your microphone on its own track, choose it to exclude the game and teammates."><select className="field" value={s.audio_track} onChange={(e) => set({ audio_track: +e.target.value })}>{[0, 1, 2, 3, 4, 5].map((i) => <option key={i} value={i}>Track {i + 1}</option>)}</select></F>
       </Sec>
       <Sec title="Local language model" note={engines && (engines.language.ready ? 'Ready.' : engines.language.reason)}>

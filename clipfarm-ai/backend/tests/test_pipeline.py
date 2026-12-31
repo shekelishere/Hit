@@ -17,7 +17,7 @@ LINES = [(2, 6, "היום אנחנו משחקים קצת ביחד"), (30, 34, "�
 @pytest.fixture
 def heard(monkeypatch):
     calls = []
-    monkeypatch.setattr(asr, "resolve", lambda s: {"ready": True, "engine": "whisper-cli", "gpu": True, "model": "test-model.bin"})
+    monkeypatch.setattr(asr, "resolve", lambda s: {"ready": True, "engine": "whisper.cpp", "gpu": True, "model": "test-model.bin"})
 
     def fake(wav, s, cancel=None, progress=None):
         calls.append(wav)

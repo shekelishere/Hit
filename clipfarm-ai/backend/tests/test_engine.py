@@ -109,3 +109,17 @@ def test_chat_formats(raw, wall):
 
 def test_tiers():
     assert [tier(x) for x in (95, 85, 72, 60, 10)] == ["S", "A", "B", "Review", "Hidden"]
+
+
+def test_raised_voice_after_a_brag_is_not_casual_swearing():
+    from clipfarm.engine import Engine
+    e = Engine.__new__(Engine)
+    e.s, e.has_text = Settings(), True
+    base = dict(scream=0, laughter=0, laugh_audio=0, laugh_text=0, intensity=.2, raised=.7, shouts=1, crack=0, slam=0, distortion=0, escalation=0, stretched=0, talk_rate=0,
+                rage_words=0, curse_weight=5, curses=1, density=1, karma=.8, karma_kind="prediction", setup_quote="", excuse_after=0, argument=0, sarcasm=0, retries=0, fail=.75, chat_ref=0,
+                trash_talk=0, buildup=1, interruption=0, contrast=.5, jump=.3, silence=0, surprise=0, hype=0, gun=0, music=0, speech=.8, chat=None, visible=None, llm=None, tagger=None,
+                voices=1, speaker=.9, words=9, text_conf=.9, db_over=12, semitones=1, found=["בן זונה"])
+    casual = {**base, "raised": 0, "contrast": 0, "fail": 0, "jump": 0, "karma": 0}
+    a, b = e.score(base), e.score(casual)
+    assert not any("casual" in n["text"] for n in a["adjustments"]) and any("casual" in n["text"] for n in b["adjustments"])
+    assert a["score"] >= 55 > b["score"]

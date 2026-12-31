@@ -30,6 +30,10 @@ def tools_dir() -> Path:
     return Path(os.environ.get("CLIPFARM_TOOLS") or APP_ROOT / "tools")
 
 
+# Shown to Whisper before each window so it spells slang and swearing as spoken instead of guessing a polite word.
+SLANG = "כוס אמק, בן זונה, יא זין, לך תזדיין, סתום ת'פה, פאק, חרא, מזדיין."
+
+
 class Weights(BaseModel):
     emotion: float = Field(25, ge=0, le=100)
     profanity: float = Field(20, ge=0, le=100)
@@ -67,12 +71,12 @@ class Settings(BaseModel):
     segment_seconds: int = Field(300, ge=10, le=3600)
 
     # speech recognition
-    asr_engine: Literal["auto", "whisper-cli", "python", "off"] = "auto"
+    asr_engine: Literal["auto", "whisper.cpp", "python", "off"] = "auto"
     whisper_model: str = ""
     language: Literal["he", "en", "auto"] = "he"
     asr_scope: Literal["auto", "full", "smart"] = "auto"
     asr_threads: int = Field(4, ge=1, le=64)
-    asr_prompt: str = ""
+    asr_prompt: str = SLANG
     audio_track: int = Field(0, ge=0, le=15)
 
     # local language model

@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 import httpx
+from rapidfuzz import fuzz
 
 from .config import Settings, models_dir
 from .engine import CATEGORIES
@@ -98,7 +99,7 @@ class LLM:
             return None
         hit = min(range(len(lines)), key=lambda i: abs(lines[i]["start"] - f["anchor"]))
         text = "\n".join(f"{'>>> ' if i == hit else ''}{i}. {x['text'][:200]}" for i, x in enumerate(lines))
-        ask = f"Transcript:\n{text}\n\nsetup_line: number of the line where the story of this moment begins.\ntitle: a short catchy Hebrew title without inventing facts.\nreason: one short English sentence."
+        ask = f"Transcript:\n{text}\n\nsetup_line: number of the line where the story of this moment begins.\ntitle: a short Hebrew title built from the strongest words that were actually said.\nreason: one short sentence in English only, at most 15 words."
         body = {"model": self.model, "temperature": 0.2, "max_tokens": 300,
                 "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": ask}],
                 "response_format": {"type": "json_schema", "json_schema": {"name": "clip", "schema": SCHEMA, "strict": True}},
@@ -106,6 +107,14 @@ class LLM:
         r = httpx.post(self.url + "/chat/completions", json=body, timeout=180, trust_env=False)
         r.raise_for_status()
         return parse(r.json()["choices"][0]["message"]["content"], lines, hit)
+
+
+def grounded(title: str, lines: list[dict]) -> bool:
+    """A title is used only when most of its words were really said, because small models invent things."""
+    ws = [w for w in re.findall(r"[\u05D0-\u05EA]{2,}", title)]
+    said = set(re.findall(r"[\u05D0-\u05EA]{2,}", " ".join(x["text"] for x in lines)))
+    ok = [any(fuzz.ratio(w, v) >= 80 for v in said) for w in ws]
+    return len(ws) >= 2 and sum(ok) >= 0.7 * len(ws)
 
 
 def parse(txt: str, lines: list[dict], hit: int) -> dict | None:
@@ -119,6 +128,9 @@ def parse(txt: str, lines: list[dict], hit: int) -> dict | None:
     k = j.get("setup_line")
     out["setup_time"] = lines[k]["start"] if isinstance(k, int) and 0 <= k <= hit else None
     t = str(j.get("title") or "").strip().strip("\"“”")[:90]
-    out["title"] = t if re.search(r"[\u05D0-\u05EA]", t) else ""
-    out["reason"] = str(j.get("reason") or "").strip()[:200]
+    out["title"] = t if grounded(t, lines) else ""
+    r = " ".join(str(j.get("reason") or "").split())
+    ws = r.lower().split()
+    # Small models drift into other languages or loop; such an explanation is worse than none.
+    out["reason"] = r if r.isascii() and len(ws) >= 3 and len(set(ws)) > 0.6 * len(ws) else ""
     return out

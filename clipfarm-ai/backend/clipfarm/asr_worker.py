@@ -14,7 +14,7 @@ def main() -> None:
     m = Model(model, n_threads=int(threads), print_progress=False, print_realtime=False)
     kw = {"language": "" if lang == "auto" else lang, "n_threads": int(threads), "suppress_nst": True}
     if rest and rest[0]:
-        kw["initial_prompt"] = rest[0]
+        kw.update(initial_prompt=rest[0], n_max_text_ctx=128)
     else:
         kw["n_max_text_ctx"] = 0
     segs = m.transcribe(x, extract_probability=True, **kw)

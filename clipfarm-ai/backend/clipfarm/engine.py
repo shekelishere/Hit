@@ -116,9 +116,12 @@ class Engine:
         a = self.a
         ev = [x for x in a.events if x["end"] > s - 1 and x["start"] < e + 1]
         by = lambda k: [x for x in ev if x["type"] == k]
-        hs = [h for h in self.hits if s - 1.5 <= h["t"] <= e + 3]
+        # Loudness often peaks late in a sentence, so the whole sentence being spoken belongs to the reaction.
+        said = min([x["start"] for x in self.segs if x["start"] < s < x["end"] and s - x["start"] < 8] or [s])
+        lo = min(s - 1.5, said - 0.1)
+        hs = [h for h in self.hits if lo <= h["t"] <= e + 3]
         grp = lambda g, src=hs: [h for h in src if g in (h["group"], h.get("also"))]
-        setup = [h for h in self.hits if s - 60 <= h["t"] < s - 1]
+        setup = [h for h in self.hits if s - 60 <= h["t"] < lo]
         f: dict = {"start": s, "end": e, "anchor": anchor}
         f["scream"] = max([x["strength"] * (0.5 + x["confidence"] / 2) for x in by("scream")] or [0])
         f["raised"] = max([x["strength"] for x in by("raised_voice")] or [0])
@@ -204,10 +207,10 @@ class Engine:
         rage = min(1.0, f["rage_words"])
         comp: dict[str, float | None] = {}
         comp["emotion"] = c(100 * max(
-            0.62 * scream + 0.25 * f["intensity"] + 0.12 * f["raised"] + 0.10 * min(1, f["shouts"] / 4) + 0.08 * f["crack"] + 0.10 * max(f["slam"], f["distortion"])
+            max(0.62 * scream, 0.3 * f["raised"]) + 0.25 * f["intensity"] + 0.12 * f["raised"] + 0.10 * min(1, f["shouts"] / 4) + 0.08 * f["crack"] + 0.10 * max(f["slam"], f["distortion"])
             + 0.08 * f["escalation"] + 0.08 * f["stretched"] + 0.05 * f["talk_rate"] + 0.12 * rage,
             0.85 * laugh + 0.1 * f["intensity"]))
-        heat = max(scream, f["intensity"], 0.6 * rage)
+        heat = max(scream, f["intensity"], 0.6 * rage, 0.6 * f["raised"])
         comp["profanity"] = c(100 * (1 - np.exp(-f["curse_weight"] / 5.5)) * (0.4 + 0.6 * min(1, heat * 1.4))) if self.has_text else None
         llm = f.get("llm")
         humor = 60 * laugh + 50 * f["karma"] + 28 * f["excuse_after"] + 30 * f["argument"] + 14 * f["sarcasm"] + 18 * f["retries"] + 12 * f["fail"] \
@@ -254,7 +257,7 @@ class Engine:
         def sub(pts: float, text: str) -> None:
             pen.append({"points": -round(pts, 1), "text": text})
 
-        if f["curses"] and heat < .35 and laugh < .4 and not f["karma"] and f["argument"] < .5:
+        if f["curses"] and heat < .35 and laugh < .4 and not f["karma"] and f["argument"] < .5 and not f["fail"] and f["raised"] < .4 and f["contrast"] < .35:
             sub(12, "Ordinary, casual swearing")
         if repeats:
             sub(min(12, 4 * repeats), "Very similar to other moments nearby")
@@ -301,7 +304,7 @@ class Engine:
             "gameplay": 0.85 * f["hype"],
         }
         if f.get("llm") and f["llm"].get("category") in v:
-            v[f["llm"]["category"]] += 0.35
+            v[f["llm"]["category"]] += 0.2
         order = sorted(v, key=v.get, reverse=True)
         return order[0], [k for k in order if v[k] >= 0.35][:4] or [order[0]]
 
@@ -340,7 +343,7 @@ class Engine:
         if f["visible"] and f["visible"]["tags"]:
             r.append("Facecam: " + ", ".join(f["visible"]["tags"]))
         if f.get("llm") and f["llm"].get("reason"):
-            r.append("Language model: " + f["llm"]["reason"])
+            r.append("Language model guess: " + f["llm"]["reason"])
         if f["voices"] > 1 and f["speaker"] is not None and f["speaker"] < .6:
             r.append("Voice may not be the streamer's")
         return r or ["Several weak cues close together"]
@@ -353,7 +356,7 @@ class Engine:
         if f["karma_from"] is not None:
             start = min(start, f["karma_from"] - 3)
         if f.get("llm") and f["llm"].get("setup_time") is not None:
-            start = min(start, f["llm"]["setup_time"] - 1)
+            start = min(start, max(f["llm"]["setup_time"] - 1, f["start"] - s.pre_seconds - 20))
         end = f["end"] + s.post_seconds
         start, end = max(0.0, start), min(T, end)
         # Start on the beginning of a sentence.
@@ -398,7 +401,7 @@ class Engine:
         """Score, trim, merge overlaps and remove duplicates."""
         clips = []
         for f in cands:
-            rep = sum(1 for o in cands if o is not f and abs(o["start"] - f["start"]) < 240 and f["quote"] and o["quote"]
+            rep = sum(1 for o in cands if o is not f and 12 < max(o["start"], f["start"]) - min(o["end"], f["end"]) < 240 and f["quote"] and o["quote"]
                       and len(f["quote"]) > 8 and fuzz.token_set_ratio(o["quote"], f["quote"]) > 88 and o["heat0"] >= f["heat0"]) if "heat0" in f else 0
             r = self.score(f, rep)
             a, b = self.bounds(f)
