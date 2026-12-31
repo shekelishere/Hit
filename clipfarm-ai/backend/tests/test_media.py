@@ -3,12 +3,13 @@ import subprocess
 import numpy as np
 from conftest import make_video, voice
 
+from clipfarm.media import tool
 from clipfarm.media import Part, Source, cut, keyframe_before, pcm_chunks, probe
 
 
 def md5(path, a, n):
     """Hashes of n decoded frames starting near time a."""
-    r = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(a), "-i", str(path), "-map", "0:v", "-frames:v", str(n), "-f", "framemd5", "-"], capture_output=True, text=True)
+    r = subprocess.run([tool("ffmpeg"), "-v", "error", "-ss", str(a), "-i", str(path), "-map", "0:v", "-frames:v", str(n), "-f", "framemd5", "-"], capture_output=True, text=True)
     return [l.split(",")[-1].strip() for l in r.stdout.splitlines() if not l.startswith("#")]
 
 
@@ -31,21 +32,21 @@ def test_precise_cut(tmp_path):
 
 def test_cut_across_recorded_segments(tmp_path):
     v = make_video(tmp_path / "a.mp4", voice(40))
-    subprocess.run(["ffmpeg", "-v", "error", "-i", str(v), "-c", "copy", "-f", "segment", "-segment_time", "10", "-reset_timestamps", "1", str(tmp_path / "s%02d.ts")], check=True)
+    subprocess.run([tool("ffmpeg"), "-v", "error", "-i", str(v), "-c", "copy", "-f", "segment", "-segment_time", "10", "-reset_timestamps", "1", str(tmp_path / "s%02d.ts")], check=True)
     ps = [Part(str(p), probe(p)["duration"]) for p in sorted(tmp_path.glob("s*.ts"))]
     src = Source(ps)
     assert len(ps) == 4 and abs(src.duration - 40) < .5
     r = cut(src, 15, 33, tmp_path / "o.mp4", tmp_path)
     assert abs(r["duration"] - (33 - r["start"])) < .4
     assert not list(tmp_path.glob("*.ffconcat"))
-    err = subprocess.run(["ffmpeg", "-v", "error", "-i", str(tmp_path / "o.mp4"), "-f", "null", "-"], capture_output=True, text=True).stderr
+    err = subprocess.run([tool("ffmpeg"), "-v", "error", "-i", str(tmp_path / "o.mp4"), "-f", "null", "-"], capture_output=True, text=True).stderr
     assert "Invalid" not in err and "corrupt" not in err.lower()
 
 
 def test_multi_track_audio_kept(tmp_path):
     v = make_video(tmp_path / "a.mp4", voice(12))
     m = tmp_path / "m.mkv"
-    subprocess.run(["ffmpeg", "-v", "error", "-i", str(v), "-f", "lavfi", "-i", "sine=300:duration=12", "-map", "0", "-map", "1", "-c:v", "copy", "-c:a", "aac", str(m)], check=True)
+    subprocess.run([tool("ffmpeg"), "-v", "error", "-i", str(v), "-f", "lavfi", "-i", "sine=300:duration=12", "-map", "0", "-map", "1", "-c:v", "copy", "-c:a", "aac", str(m)], check=True)
     cut(Source([Part(str(m), 12)]), 2, 8, tmp_path / "o.mp4", tmp_path)
     assert len(probe(tmp_path / "o.mp4")["audio"]) == 2
     a, b = (np.concatenate(list(pcm_chunks(str(m), t))) for t in (0, 1))

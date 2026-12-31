@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from conftest import make_video, voice
 
+from clipfarm.media import tool
 from clipfarm import kick
 from clipfarm.live_chat import parse_event
 from clipfarm.media import Source
@@ -33,7 +34,7 @@ def live(tmp_path):
     d = tmp_path / "hls"
     d.mkdir()
     v = make_video(tmp_path / "in.mp4", voice(70, seed=3))
-    p = subprocess.Popen(["ffmpeg", "-v", "error", "-re", "-i", str(v), "-c", "copy", "-f", "hls", "-hls_time", "2", "-hls_list_size", "6",
+    p = subprocess.Popen([tool("ffmpeg"), "-v", "error", "-re", "-i", str(v), "-c", "copy", "-f", "hls", "-hls_time", "2", "-hls_list_size", "6",
                           "-hls_flags", "delete_segments+omit_endlist", str(d / "s.m3u8")])
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=str(d)))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -84,7 +85,7 @@ def test_crash_recovery(app, tmp_path):
     folder = tmp_path / "data" / "recordings" / "x"
     folder.mkdir(parents=True)
     v = make_video(tmp_path / "in.mp4", voice(20))
-    subprocess.run(["ffmpeg", "-v", "error", "-i", str(v), "-c", "copy", "-f", "segment", "-segment_time", "8", "-reset_timestamps", "1", str(folder / "r000_%05d.ts")], check=True)
+    subprocess.run([tool("ffmpeg"), "-v", "error", "-i", str(v), "-c", "copy", "-f", "segment", "-segment_time", "8", "-reset_timestamps", "1", str(folder / "r000_%05d.ts")], check=True)
     last = sorted(folder.glob("*.ts"))[-1]
     last.write_bytes(last.read_bytes()[: last.stat().st_size // 2])            # cut off mid-write
     rid = app.db.insert("recordings", title="x", source="live", created_at=0, status="recording", info={"folder": str(folder)})

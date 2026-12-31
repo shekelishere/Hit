@@ -68,7 +68,7 @@ def make_video(path, x, size="320x180", extra=()):
     from clipfarm.media import write_wav
     w = Path(str(path) + ".wav")
     write_wav(w, x)
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=size={size}:rate=30:duration={len(x) / SR}", "-i", str(w),
+    subprocess.run([tool("ffmpeg"), "-y", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=size={size}:rate=30:duration={len(x) / SR}", "-i", str(w),
                     "-c:v", "libx264", "-preset", "ultrafast", "-g", "60", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-shortest", *extra, str(path)], check=True)
     w.unlink()
     return path
