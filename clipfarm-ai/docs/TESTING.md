@@ -1,13 +1,17 @@
 # What was tested
 
-Tested in December 2026 on a 4-core Linux cloud machine without a graphics card. Samples are small, so read the figures as indications.
+Tested in December 2026 on a 4-core Linux cloud machine and a clean Windows Server 2025 machine from GitHub, both without a graphics card. Samples are small, so read the figures as indications.
 
 ## Not tested
 
-- **Windows, the RX 6650 XT, and Install.bat from start to finish.** The setup scripts were parsed by PowerShell 7 and their download, resume, checksum and unpack steps were run on Linux. Windows packages exist for Python 3.11 to 3.14.
+- **The RX 6650 XT.** Speech recognition has only run on processors so far, so speed and graphics memory use on the card are unknown.
 - **The streamer's own voice, or any real stream.** No detection accuracy is claimed for the target channel.
 - **Recording or downloading video from Kick itself.** The status check worked while the channel was offline. Recording and reconnecting were tested against a local HLS stream that was interrupted.
 - **The live chat feed.**
+
+## Windows
+
+`.github/workflows/clipfarm-windows.yml` repeats this on every change to ClipFarm: run Install.bat in a folder with a Hebrew name and a space, run it again, run the automated tests, then start the app with Start ClipFarm.bat, import a 50-second video with a synthetic Hebrew voice, and require the swearing in the transcript, a clip, a preview and two exports. The optional language model, the file picker windows and the winget steps are not covered.
 
 ## Hebrew speech recognition (ivrit.ai turbo model)
 

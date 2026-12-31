@@ -120,3 +120,21 @@ def test_real_engine_on_silence_and_noise(tmp_path):
     from clipfarm.lexicon import Lexicon, words
     text = " ".join(g["text"] for g in asr.transcribe(w, Settings()))
     assert not [q for q in Lexicon.load(tmp_path / "none").find(words(text)) if q["group"] == "profanity"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in is a script")
+@pytest.mark.parametrize("says,code,found,gpu", [
+    ("ggml_vulkan: Found 1 Vulkan devices:\nggml_vulkan: 0 = AMD Radeon RX 6650 XT (AMD proprietary driver) | uma: 0", 0, True, True),
+    ("ggml_vulkan: No devices found.", 0, True, False),
+    ("ggml_vulkan: 0 = llvmpipe\nggml_vulkan: Warning: Device type is CPU. This is probably not the device you want.", 0, True, False),
+    ("", 53, False, False)])
+def test_graphics_card_detection(tmp_path, monkeypatch, says, code, found, gpu):
+    d = tmp_path / "whisper"
+    d.mkdir()
+    (d / "ggml-vulkan.dll").write_bytes(b"")
+    (d / "whisper-server").write_text(f"#!/bin/sh\ncat <<'X'\n{says}\nX\nexit {code}\n")
+    (d / "whisper-server").chmod(0o755)
+    monkeypatch.setenv("CLIPFARM_TOOLS", str(tmp_path))
+    p = asr.server_path()
+    assert bool(p) == found
+    assert not p or asr.has_gpu(p) == gpu

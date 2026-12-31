@@ -9,6 +9,13 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 SR = 16000
 
+# Tests use an empty tools folder, so put the installed FFmpeg where they can still find it.
+from clipfarm.media import MediaError, tool  # noqa: E402
+try:
+    os.environ["PATH"] = str(Path(tool("ffmpeg")).parent) + os.pathsep + os.environ["PATH"]
+except MediaError:
+    pass
+
 
 def voice(seconds, f0=125.0, level=0.05, seed=0, rate=4.5):
     """Speech-like test signal: harmonics with moving formants, irregular syllables and pauses."""

@@ -54,6 +54,7 @@ def list_models() -> list[dict]:
 
 
 _starts: dict[str, bool] = {}
+_said: dict[str, str] = {}
 
 
 def server_path() -> str | None:
@@ -64,21 +65,18 @@ def server_path() -> str | None:
         return None
     if path not in _starts:
         try:
-            _starts[path] = subprocess.run([path, "--help"], capture_output=True, stdin=subprocess.DEVNULL, timeout=60, **popen_kw()).returncode == 0
+            r = subprocess.run([path, "--help"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, timeout=60, **popen_kw())
+            _starts[path], _said[path] = r.returncode == 0, r.stdout.decode("utf-8", "replace")
         except (OSError, subprocess.TimeoutExpired):
             _starts[path] = False
     return path if _starts[path] else None
 
 
-_gpu: dict[str, bool] = {}
-
-
 def has_gpu(path: str) -> bool:
-    """Vulkan builds ship ggml-vulkan next to the program."""
-    if path not in _gpu:
-        folder = Path(path).parent
-        _gpu[path] = any("vulkan" in f.name.lower() for f in folder.glob("*ggml*"))
-    return _gpu[path]
+    """A Vulkan build is installed, and it did not say that this PC lacks a usable graphics device."""
+    said = _said.get(path, "")
+    return any("vulkan" in f.name.lower() for f in Path(path).parent.glob("*ggml*")) \
+        and "No devices found" not in said and "Device type is CPU" not in said
 
 
 def python_available() -> bool:
