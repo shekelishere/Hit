@@ -27,6 +27,7 @@ import httpx
 import numpy as np
 from rapidfuzz import fuzz
 
+from . import vulkan
 from .config import Settings, models_dir
 from .media import MediaError, popen_kw, tool
 
@@ -54,7 +55,6 @@ def list_models() -> list[dict]:
 
 
 _starts: dict[str, bool] = {}
-_said: dict[str, str] = {}
 
 
 def server_path() -> str | None:
@@ -65,18 +65,18 @@ def server_path() -> str | None:
         return None
     if path not in _starts:
         try:
-            r = subprocess.run([path, "--help"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, timeout=60, **popen_kw())
-            _starts[path], _said[path] = r.returncode == 0, r.stdout.decode("utf-8", "replace")
+            _starts[path] = subprocess.run([path, "--help"], capture_output=True, stdin=subprocess.DEVNULL, timeout=60, **popen_kw()).returncode == 0
         except (OSError, subprocess.TimeoutExpired):
             _starts[path] = False
     return path if _starts[path] else None
 
 
 def has_gpu(path: str) -> bool:
-    """A Vulkan build is installed, and it did not say that this PC lacks a usable graphics device."""
-    said = _said.get(path, "")
-    return any("vulkan" in f.name.lower() for f in Path(path).parent.glob("*ggml*")) \
-        and "No devices found" not in said and "Device type is CPU" not in said
+    """A Vulkan build is installed and this PC has a real graphics device. If the driver gives no answer, trust the build."""
+    if not any("vulkan" in f.name.lower() for f in Path(path).parent.glob("*ggml*")):
+        return False
+    d = vulkan.devices()
+    return d is None or any(x["kind"] != "processor" for x in d)
 
 
 def python_available() -> bool:

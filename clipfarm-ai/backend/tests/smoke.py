@@ -52,7 +52,8 @@ def main():
     try:
         for _ in range(60):
             try:
-                print("engines", call("/engines")["speech"])
+                from clipfarm import vulkan
+                print("engines", call("/engines")["speech"], "vulkan devices", vulkan.devices())
                 break
             except OSError:
                 time.sleep(1)

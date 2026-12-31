@@ -39,7 +39,7 @@ def report() -> int:
     if r["ready"]:
         line(True, "Speech recognition", f"{r['engine']} on the {'graphics card (Vulkan)' if r['gpu'] else 'processor'}, model {r['model']}")
         if not r["gpu"]:
-            line(None, "", "Without the Vulkan build, long streams are transcribed only around loud moments.")
+            line(None, "", "No usable graphics card (Vulkan) was found, so long streams are transcribed only around loud moments.")
     else:
         bad += 1
         line(False, "Speech recognition", r["reason"])
