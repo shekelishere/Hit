@@ -1,0 +1,111 @@
+import numpy as np
+import pytest
+from conftest import voice
+
+from clipfarm import audio
+from clipfarm.chat import ChatSignal, parse_log
+from clipfarm.config import Settings
+from clipfarm.engine import Engine, tier
+from clipfarm.lexicon import Lexicon
+
+
+def seg(s, e, t, p=.9):
+    return {"start": s, "end": e, "text": t, "prob": p, "words": []}
+
+
+FILL = ["אז היום אנחנו משחקים קצת", "בוא נראה מה יש בצד השני", "אני הולך לכיוון הבית הגדול", "יש פה הרבה ציוד", "רגע אני בודק את המפה"]
+
+
+def filler(a, b):
+    return [seg(t, t + 4, FILL[int(t / 5) % 5]) for t in np.arange(a, b, 5.0)]
+
+
+def engine(x, segs, chat=None, **kw):
+    from pathlib import Path
+    s = Settings(**kw)
+    return Engine(audio.Analysis(audio.extract([x])), segs, chat, s, Lexicon.load(Path("none")))
+
+
+def clips(e):
+    return e.finish(e.candidates())
+
+
+@pytest.fixture(scope="module")
+def rage(scene):
+    return clips(engine(scene, [*filler(0, 55), seg(55, 59, "תראו איך אני הורג אותו עכשיו"),
+                                seg(61, 64.6, "כוס אמק איך הוא הרג אותי יא בן זונה אני מוחק את המשחק"), *filler(66, 88)]))
+
+
+def test_meltdown_scores_high_and_is_explained(rage):
+    c = rage[0]
+    assert c["score"] >= 80 and c["category"] in ("rage", "karma")
+    assert "rage" in c["tags"] and "karma" in c["tags"]
+    assert c["start"] < 55 and c["end"] > 66                      # keeps the setup and the aftermath
+    assert any("כוס אמק" in r for r in c["reasons"]) and any("dB" in r for r in c["reasons"])
+    assert sum(1 for a in c["adjustments"] if a["points"] > 0) >= 2
+    w = [v["weight"] for v in c["components"].values() if v]
+    assert abs(sum(w) - 100) < .5 and c["components"]["chat"] is None      # missing signals hand their weight to the rest
+
+
+def test_casual_swearing_is_hidden():
+    e = engine(voice(80, seed=1), [*filler(0, 40), seg(40, 43, "שיט שכחתי את התיק"), *filler(45, 75)])
+    assert all(c["score"] < 55 for c in clips(e))
+
+
+def test_shouting_the_same_words_beats_saying_them(scene):
+    line = "כוס אמק איך הוא הרג אותי"
+    loud = clips(engine(scene, [*filler(0, 58), seg(61, 64.5, line)]))
+    calm = clips(engine(voice(90, seed=1), [*filler(0, 58), seg(61, 64.5, line)]))
+    assert loud[0]["score"] > max([c["score"] for c in calm] or [0]) + 20
+
+
+def test_audio_only_is_capped(scene):
+    from pathlib import Path
+    e = Engine(audio.Analysis(audio.extract([scene])), [], None, Settings(), Lexicon.load(Path("none")), offline_asr=True)
+    c = clips(e)
+    assert c and c[0]["score"] <= 69
+
+
+def test_boundaries_keep_sentences_and_limits(scene):
+    segs = [*filler(0, 38), seg(39, 45, "רגע רגע אני רוצה להסביר לכם משהו חשוב"), *filler(46, 56), seg(61, 64.6, "כוס אמק בן זונה איך מתתי"),
+            seg(78, 81.8, "אני לא מאמין שזה קרה לי עוד פעם")]
+    for kw in ({}, {"max_clip": 30}, {"pre_seconds": 0, "post_seconds": 0}):
+        e = engine(scene, segs, **kw)
+        for c in clips(e):
+            assert e.s.min_clip - .1 <= c["end"] - c["start"] <= e.s.max_clip + .1
+            assert c["start"] <= c["reaction"] <= c["end"]
+    e = engine(scene, segs)
+    c = clips(e)[0]
+    assert not any(s["start"] + .3 < c["start"] < s["end"] - .3 or s["start"] + .3 < c["end"] < s["end"] - .3 for s in segs)
+
+
+def test_no_overlap_and_no_duplicates():
+    v = [voice(40, seed=1)]
+    segs = filler(0, 38)
+    for i in range(4):
+        v += [voice(3, f0=235, level=.42, seed=9), voice(27, seed=20 + i)]
+        segs += [seg(40 + 30 * i, 43 + 30 * i, "כוס אמק איך הוא הרג אותי"), *filler(45 + 30 * i, 66 + 30 * i)]
+    c = sorted(clips(engine(np.concatenate(v), segs)), key=lambda c: c["start"])
+    assert c
+    assert all(x["end"] <= y["start"] + .01 for x, y in zip(c, c[1:]))
+
+
+def test_chat_spike(scene):
+    ms = [{"t": t, "user": "a", "text": "היי"} for t in np.arange(0, 88, 3.0)] + [{"t": 66 + i * .2, "user": "b", "text": "חחחחחח קליפ"} for i in range(40)]
+    ch = ChatSignal(ms, 90)
+    r = ch.around(61)
+    assert r["z"] > 5 and r["laughs"] == 40 and ch.around(20)["score"] < 20
+    c = clips(engine(scene, [*filler(0, 58), seg(61, 64.5, "כוס אמק איך הוא הרג אותי")], ch))[0]
+    assert c["components"]["chat"]["value"] > 60 and any("Chat" in a["text"] for a in c["adjustments"])
+
+
+@pytest.mark.parametrize("raw,wall", [
+    ('[{"time": 5, "user": "a", "text": "LOL"}]', False), ('{"created_at":"2026-01-01T10:00:00Z","sender":{"username":"x"},"content":"קליפ"}', True),
+    ("time,user,message\n0:00:05,a,חחחח", False), ("[0:01:05] dana: אני בוכה", False)])
+def test_chat_formats(raw, wall):
+    m = parse_log(raw)
+    assert len(m) == 1 and m[0]["wall"] is wall and m[0]["text"]
+
+
+def test_tiers():
+    assert [tier(x) for x in (95, 85, 72, 60, 10)] == ["S", "A", "B", "Review", "Hidden"]

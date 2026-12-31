@@ -1,0 +1,39 @@
+@import "tailwindcss";
+@import "@fontsource-variable/heebo";
+
+@theme {
+  --font-sans: "Heebo Variable", system-ui, sans-serif;
+  --color-ink: #060807;
+  --color-panel: #0d100f;
+  --color-raise: #151a18;
+  --color-hover: #1c2320;
+  --color-line: #232b28;
+  --color-edge: #36423d;
+  --color-text: #e8edea;
+  --color-soft: #a3afa9;
+  --color-dim: #7f8c86;
+  --color-go: #46d98a;
+  --color-go-deep: #123424;
+  --color-stop: #ff6257;
+  --color-warn: #f0b44c;
+}
+
+html, body, #root { height: 100%; }
+body { background: var(--color-ink); color: var(--color-text); font-family: var(--font-sans); font-size: 14px; line-height: 1.45; }
+* { scrollbar-color: var(--color-edge) transparent; scrollbar-width: thin; }
+button, select, [role="slider"] { cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: .45; }
+:focus-visible { outline: 2px solid var(--color-go); outline-offset: 2px; }
+.num { font-variant-numeric: tabular-nums; }
+
+@layer components {
+  .btn { @apply inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-md border border-line bg-raise px-3 font-medium whitespace-nowrap text-text transition-colors hover:border-edge hover:bg-hover; }
+  .btn-go { @apply border-go bg-go text-ink hover:border-go hover:bg-[#62e39d]; }
+  .btn-icon { @apply w-9 px-0; }
+  .btn-on { @apply border-go/60 bg-go-deep text-go hover:bg-go-deep; }
+  .btn-stop { @apply border-stop/50 text-stop hover:border-stop hover:bg-stop/10; }
+  .field { @apply h-9 w-full rounded-md border border-line bg-ink px-3 text-text placeholder:text-dim hover:border-edge; }
+  .panel { @apply rounded-lg border border-line bg-panel; }
+  .label { @apply mb-1 block text-[13px] text-soft; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

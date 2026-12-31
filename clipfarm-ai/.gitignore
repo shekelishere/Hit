@@ -1,0 +1,10 @@
+data/
+models/
+tools/
+.venv/
+node_modules/
+__pycache__/
+.pytest_cache/
+*.log
+# the built dashboard is committed so Windows users do not need Node.js
+!frontend/dist/
