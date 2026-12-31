@@ -65,7 +65,7 @@ def scene():
 
 
 def make_video(path, x, size="320x180", extra=()):
-    from clipfarm.media import write_wav
+    from clipfarm.media import tool, write_wav
     w = Path(str(path) + ".wav")
     write_wav(w, x)
     subprocess.run([tool("ffmpeg"), "-y", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=size={size}:rate=30:duration={len(x) / SR}", "-i", str(w),

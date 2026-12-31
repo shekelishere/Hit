@@ -3,6 +3,9 @@ name: clipfarm-windows
 on:
   push:
     paths: ['clipfarm-ai/**', '.github/workflows/clipfarm-windows.yml']
+concurrency:
+  group: clipfarm-windows-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
