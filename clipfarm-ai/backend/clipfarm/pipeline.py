@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import psutil
 
-from . import asr, audio
+from . import asr, audio, voices
 from .chat import ChatSignal, parse_log
 from .engine import Engine, manual_features, mark_heat
 from .lexicon import Lexicon
@@ -72,7 +72,11 @@ class Pipeline:
             self.cancel.clear()
             try:
                 self._set(state="running", error=None)
-                Run(self, j["recording_id"]).go()
+                run = Run(self, j["recording_id"])
+                try:
+                    run.go()
+                finally:
+                    run.meter.done.set()
                 self._set(state="done", stage="done", progress=1, message="")
             except asr.Cancelled:
                 self._set(state="queued" if self.quit else "cancelled", message="Resuming" if self.quit else "Stopped. Finished steps are kept.")
@@ -87,6 +91,53 @@ class Pipeline:
         self.db.update("jobs", self.current, updated_at=time.time(), **kw)
 
 
+class Meter:
+    """What processing costs on this PC: seconds per stage, memory of ClipFarm and its engines, graphics card load."""
+
+    def __init__(self, system):
+        self.system, self.stage, self.data, self.t0 = system, "", {}, time.time()
+        self.done = threading.Event()
+        threading.Thread(target=self._watch, daemon=True, name="meter").start()
+
+    def enter(self, stage: str) -> None:
+        now = time.time()
+        if stage != self.stage:
+            if self.stage:
+                self.data[self.stage]["seconds"] += now - self.since
+            self.data.setdefault(stage, {"seconds": 0.0, "ram": 0, "gpu": [], "vram": 0})
+            self.stage, self.since = stage, now
+
+    def _watch(self) -> None:
+        me = psutil.Process()
+        while not self.done.wait(2):
+            ram = 0
+            try:
+                for p in [me, *me.children(recursive=True)]:
+                    try:
+                        ram += p.memory_info().rss
+                    except psutil.Error:
+                        pass
+            except psutil.Error:
+                pass
+            d, g = self.data.get(self.stage), self.system.gpu
+            if d:
+                d["ram"] = max(d["ram"], ram)
+                if g and g.get("percent") is not None:
+                    d["gpu"].append(g["percent"])
+                    d["vram"] = max(d["vram"], g.get("used") or 0)
+
+    def result(self, duration: float) -> dict:
+        self.done.set()
+        if self.stage:
+            self.data[self.stage]["seconds"] += time.time() - self.since
+        total = time.time() - self.t0
+        g = [x for d in self.data.values() for x in d["gpu"]]
+        return {"seconds": round(total, 1), "speed": round(duration / max(total, 0.1), 2), "ram": max([d["ram"] for d in self.data.values()] or [0]),
+                "gpu": round(sum(g) / len(g)) if g else None, "vram": max([d["vram"] for d in self.data.values()] or [0]) or None,
+                "stages": {k: {"seconds": round(d["seconds"], 1), "ram": d["ram"], "gpu": round(sum(d["gpu"]) / len(d["gpu"])) if d["gpu"] else None, "vram": d["vram"] or None}
+                           for k, d in self.data.items()}}
+
+
 class Run:
     def __init__(self, pipe: Pipeline, rid: int):
         self.pipe, self.db, self.app, self.rid = pipe, pipe.db, pipe.app, rid
@@ -94,10 +145,12 @@ class Run:
         self.work = self.app.work_dir(rid)
         self.src = Source.load(self.db, rid)
         self.rec = self.db.one("SELECT * FROM recordings WHERE id=?", rid)
+        self.meter = Meter(self.app.system)
 
     def step(self, stage: str, frac: float = 0, msg: str = "") -> None:
         if self.pipe.cancel.is_set():
             raise asr.Cancelled()
+        self.meter.enter(stage)
         self.pipe._set(state="running", stage=stage, progress=round(min(1, frac), 4), message=msg)
 
     def breathe(self, stage: str, need_ram: bool = False) -> None:
@@ -130,6 +183,7 @@ class Run:
         chat = self.chat()
         lex = Lexicon.load(self.app.lexicon_path)
         segs, has_text = self.transcript(a, chat, lex)
+        self.voices(a, segs)
         self.step("moments", 0)
         eng = Engine(a, segs, chat, self.s, lex, offline_asr=not has_text)
         cands = eng.candidates()
@@ -138,7 +192,7 @@ class Run:
         self.language(eng, cands, segs)
         self.step("clips", 0)
         self.save(eng, eng.finish(cands))
-        self.stage_done(clips=time.time(), text=has_text)
+        self.stage_done(clips=time.time(), text=has_text, perf=self.meter.result(self.src.duration))
 
     # -- stages -------------------------------------------------------------------------------------
     def audio(self) -> audio.Analysis:
@@ -190,9 +244,12 @@ class Run:
         ms = self.db.all("SELECT t,user,text FROM chat WHERE recording_id=? ORDER BY t", self.rid)
         return ChatSignal(ms, self.src.duration) if ms else None
 
+    def smart(self, gpu: bool) -> bool:
+        return self.s.asr_scope == "smart" or (self.s.asr_scope == "auto" and not gpu and self.src.duration > 1200)
+
     def ranges(self, a: audio.Analysis, chat, lex, gpu: bool) -> tuple[list[tuple[float, float]], bool]:
         """Stretches to transcribe, at most ten minutes each, cut at quiet points."""
-        smart = self.s.asr_scope == "smart" or (self.s.asr_scope == "auto" and not gpu and self.src.duration > 1200)
+        smart = self.smart(gpu)
         if smart:
             e = Engine(a, [], chat, self.s, lex, offline_asr=True)
             rs = [(max(0, s - 50), min(a.seconds, x + 25)) for s, x, _ in e.moments()]
@@ -222,6 +279,9 @@ class Run:
                 self.db.note(self.rid, "No transcript: " + r["reason"])
             return old, bool(old)
         self.step("transcript", 0, f"{Path(r['model']).stem} on the {'graphics card' if r['gpu'] else 'processor'}")
+        if self.smart(r["gpu"]):
+            self.voices(a, [])
+            self.step("transcript", 0)
         rs, smart = self.ranges(a, chat, lex, r["gpu"])
         key = hashlib.sha1(f"{Path(r['model']).name}|{self.s.language}|{self.s.asr_prompt}|{self.track}".encode()).hexdigest()[:8]
         total = sum(b - s for s, b in rs) or 1
@@ -262,6 +322,32 @@ class Run:
                      [(self.rid, x["start"], x["end"], x["text"], x["prob"], json.dumps(x["words"], ensure_ascii=False)) for x in segs])
         self.stage_done(transcript="partial" if smart else "full", model=Path(r["model"]).name)
         return segs, True
+
+    def voices(self, a: audio.Analysis, segs: list[dict]) -> None:
+        """Tell the streamer from everybody else, so a loud microphone is not mistaken for shouting."""
+        if not voices.find_model():
+            return
+        units = voices.units_from_words(segs) if segs else voices.units_from_sound(a)
+        key = hashlib.sha1(f"2|{self.track}|{[(round(x, 1), round(y, 1)) for x, y in units]}".encode()).hexdigest()
+        f = self.work / "voices.npz"
+        if f.exists():
+            with np.load(f) as z:
+                if str(z["key"]) == key and len(z["who"]) == a.n:
+                    a.set_voices(z["who"])
+                    return
+        self.breathe("voices")
+        self.step("voices", 0)
+        f.unlink(missing_ok=True)
+        try:
+            info = voices.label(a, units, lambda s, d: read_pcm(self.src, s, d, self.work, self.track), lambda p: self.step("voices", p))
+        except asr.Cancelled:
+            raise
+        except Exception as e:
+            self.db.note(self.rid, f"Voices could not be told apart: {e}")
+            return
+        if info:
+            np.savez_compressed(f, who=a.who, key=key)
+            self.stage_done(voices=info["people"])
 
     def shortlist(self, cands: list[dict], n: int) -> list[dict]:
         return sorted(cands, key=lambda f: -(f["heat0"] + f["karma"] + f["argument"] * .5 + f["excuse_after"] * .3))[:n]
@@ -364,6 +450,10 @@ def score_manual(app, rid: int, start: float, end: float) -> dict:
             return {}
         files.append(f)
     a = audio.Analysis(audio.join([audio.load(f) for f in files], [p.duration for p in src.parts]))
+    if (work / "voices.npz").exists():
+        with np.load(work / "voices.npz") as z:
+            if len(z["who"]) == a.n:
+                a.set_voices(z["who"])
     segs = app.db.all("SELECT start,end,text,prob,words FROM segments WHERE recording_id=? ORDER BY start", rid)
     ms = app.db.all("SELECT t,user,text FROM chat WHERE recording_id=? ORDER BY t", rid)
     eng = Engine(a, segs, ChatSignal(ms, src.duration) if ms else None, s, Lexicon.load(app.lexicon_path), offline_asr=not segs)

@@ -50,6 +50,7 @@ class Lexicon:
         self.exact: dict[str, list[tuple[int, str]]] = defaultdict(list)
         self.fuzzy: dict[int, list[str]] = defaultdict(list)
         self.deny: dict[int, set[str]] = {}
+        self.parts: dict[str, list[str]] = {}
         self.max_tokens = 1
         for i, e in enumerate(entries):
             self.deny[i] = {norm(w) for w in e.get("deny", [])}
@@ -58,9 +59,10 @@ class Lexicon:
                 key = "".join(toks)
                 if not key or (len(toks) == 1 and key in self.deny[i]):
                     continue
-                self.max_tokens = max(self.max_tokens, min(len(toks) + 1, 6))
+                self.max_tokens = max(self.max_tokens, min(len(toks) + 1, 8))
                 if (i, form) not in self.exact[key]:
                     self.exact[key].append((i, form))
+                self.parts.setdefault(key, toks)
                 if len(key) >= 7:
                     self.fuzzy[len(key)].append(key)
         self._fz = {n: sorted({k for d in (-1, 0, 1) for k in self.fuzzy.get(n + d, [])}) for n in range(6, 40)}
@@ -93,9 +95,11 @@ class Lexicon:
                     found, conf = self.exact.get(s[1:]), 0.95
                     if found and len(s) == 4:  # three-letter stems collide with ordinary words
                         found = [f for f in found if self.entries[f[0]]["group"] == "profanity"]
-                if not found:
+                if not found and (size == 1 or len(s) >= 7):    # "את המשק" is not "אתה משקר"
                     f = self._fuzzy(s)
-                    if f:
+                    other = self.parts.get(f[0], []) if f else []
+                    # Same number of words: each word must resemble its partner. "אדם יכול להיות" is not "לא יכול להיות".
+                    if f and not (size > 1 and len(other) == size and min(fuzz.ratio(x, y) for x, y in zip(ns[i:i + size], other)) < 50):
                         found, conf = self.exact[f[0]], f[1] * 0.9
                 if not found:
                     continue

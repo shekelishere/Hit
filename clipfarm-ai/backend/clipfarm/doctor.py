@@ -6,7 +6,7 @@ import sys
 
 import psutil
 
-from . import asr, llm, tagger
+from . import asr, llm, tagger, voices
 from .config import SettingsStore
 from .media import MediaError, tool
 from .recorder import free_gb
@@ -43,6 +43,7 @@ def report() -> int:
     else:
         bad += 1
         line(False, "Speech recognition", r["reason"])
+    line(voices.find_model() is not None or None, "Voice model", "installed" if voices.find_model() else "not installed (loudness is then judged against one shared average)")
     line(tagger.find_model() is not None or None, "Sound tagger", "installed" if tagger.find_model() else "not installed (optional)")
     x = llm.status(s)
     line(x["ready"] or None, "Language model", x["reason"] or "ready")

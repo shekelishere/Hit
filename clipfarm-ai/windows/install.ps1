@@ -63,11 +63,13 @@ try {
         Remove-Item -LiteralPath $zip
     }
 
-    Say '5/6 Hebrew speech model by ivrit.ai (1.6 GB) and sound tagger (6 MB)'
+    Say '5/6 Hebrew speech model by ivrit.ai (1.6 GB) sound tagger (6 MB) and voice model (30 MB)'
     Get-Download "$HF/ivrit-ai/whisper-large-v3-turbo-ggml/resolve/main/ggml-model.bin" (Join-Path $Models 'ggml-ivrit-large-v3-turbo.bin') 'c8090411113357097bfafc2b8e228ec1639fa7f5fe4ecb5d054ac0ccef8641b1' 'Hebrew speech model'
     $tag = "$HF/k2-fsa/sherpa-onnx-ced-tiny-audio-tagging-2024-04-19/resolve/main"; $td = Join-Path $Models 'sound-tagger'
     Get-Download "$tag/model.int8.onnx" (Join-Path $td 'model.int8.onnx') '73aa22e783115f6a4ae169b36089907e07d0fd44795595eddea9c1bfc74cc945' 'Sound tagger'
     Get-Download "$tag/class_labels_indices.csv" (Join-Path $td 'class_labels_indices.csv') 'cdd1049833c4b86127c2773ac0d14a2754b6a6d0d1798002ed5c66e699708429' 'Sound names'
+
+    Get-Download 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx' (Join-Path $Models 'speaker\3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx') '98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5' 'Voice model'
 
     Say '6/6 Optional local language model'
     $gguf = Join-Path $Models 'Qwen3-4B-Q4_K_M.gguf'
@@ -92,6 +94,15 @@ try {
     $env:PYTHONPATH = Join-Path $Root 'backend'
     & $venv -X utf8 -m clipfarm doctor
     if ($LASTEXITCODE) { throw 'Something is still missing. See the list above.' }
+    try {
+        $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'ClipFarm AI.lnk'
+        $k = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+        $k.TargetPath = Join-Path $Root 'Start ClipFarm.bat'; $k.WorkingDirectory = $Root
+        $k.IconLocation = Join-Path $PSScriptRoot 'clipfarm.ico'; $k.Description = 'Find the best moments in a stream'
+        $k.Save()
+        Say "`nA ClipFarm AI shortcut is on the desktop."
+    }
+    catch { Say "`nThe desktop shortcut could not be made ($($_.Exception.Message)). Start ClipFarm.bat works without it." Yellow }
     Say "`nDone. Open ""Start ClipFarm.bat"" to begin." Green
 }
 catch {

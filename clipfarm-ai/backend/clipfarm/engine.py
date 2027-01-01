@@ -198,7 +198,7 @@ class Engine:
         if tg:
             if tg["laughter"] > 0.3:
                 laugh = min(1.0, max(laugh, tg["laughter"]) + 0.15)
-            elif f["laugh_audio"] and not f["laugh_text"] and tg["laughter"] < 0.05:
+            elif f["laugh_audio"] and not f["laugh_text"] and tg["laughter"] < 0.1:
                 laugh *= 0.3
             if tg["scream"] > 0.25:
                 scream = min(1.0, scream + 0.2 * tg["scream"])
@@ -294,13 +294,15 @@ class Engine:
                 "category": cat, "tags": tags, "reasons": self.reasons(f, scream, laugh)}
 
     def categorise(self, f: dict, scream: float, laugh: float, heat: float) -> tuple[str, list[str]]:
+        # Shouting alone may just as well be excitement. It counts as rage once something hostile is said or hit.
+        hostile = f["curses"] > 0 or f["rage_words"] > 0 or f["argument"] > 0 or f["slam"] > .5 or not self.has_text
         v = {
-            "rage": 0.6 * scream + 0.12 * min(4, f["curse_weight"] / 3) * (0.4 + heat) + 0.5 * f["rage_words"] + 0.1 * (f["slam"] > 0),
+            "rage": (0.6 if hostile else 0.35) * scream + 0.12 * min(4, f["curse_weight"] / 3) * (0.4 + heat) + 0.5 * f["rage_words"] + 0.1 * (f["slam"] > 0),
             "funny": 0.95 * laugh + 0.25 * f["sarcasm"] + 0.3 * f["excuse_after"] + (0.3 if f["chat"] and f["chat"]["laughs"] >= 4 else 0),
             "karma": 1.15 * f["karma"],
             "arguments": 0.75 * f["argument"] + 0.15 * (f["voices"] > 1 and f["argument"] > 0) + 0.15 * min(1, f["shouts"] / 3) * (f["argument"] > 0),
             "fails": 0.6 * f["fail"] + 0.25 * f["excuse_after"] + 0.25 * f["retries"],
-            "unexpected": 0.5 * f["contrast"] + 0.7 * f["interruption"] + 0.3 * f["surprise"] + 0.3 * f["silence"],
+            "unexpected": 0.5 * f["contrast"] + 0.4 * scream * (not hostile) + 0.7 * f["interruption"] + 0.3 * f["surprise"] + 0.3 * f["silence"],
             "gameplay": 0.85 * f["hype"],
         }
         if f.get("llm") and f["llm"].get("category") in v:

@@ -15,8 +15,9 @@ export interface Job { id: number; recording_id: number; state: string; stage: s
 export interface Rec {
   id: number; title: string; source: string; created_at: number; status: string; duration: number; clips: number; best: number | null; lines: number; chat_messages: number
   notes: { t: number; text: string }[]; error: string | null; job: Job | null; files: string[]; missing: boolean; owned: boolean
-  info: { size?: number; video?: { codec: string; width: number; height: number; fps: number }; parts?: number }; stages: { transcript?: string; model?: string }
+  info: { size?: number; video?: { codec: string; width: number; height: number; fps: number }; parts?: number }; stages: { transcript?: string; model?: string; perf?: { seconds: number; speed: number; ram: number; gpu: number | null; vram: number | null; stages: Record<string, { seconds: number; ram: number; gpu: number | null }> } }
 }
+export interface Past { url: string; title: string; duration: number; start: string; category: string; views: number | null }
 export interface Status {
   channel: { name: string; monitoring: boolean; auto_record: boolean; state: string; message: string; checked_at: number | null; title?: string; viewers?: number; category?: string }
   recording: null | { id: number; state: string; message: string; bytes: number; seconds: number; elapsed: number; reconnects: number; chat: null | { state: string; messages: number }; markers: { t: number; strength: number; label: string }[] }
@@ -51,7 +52,7 @@ export const CATS: { id: Cat | 'best' | 'all'; icon: string; name: string }[] = 
   { id: 'unexpected', icon: '😱', name: 'Unexpected' }, { id: 'gameplay', icon: '🎮', name: 'Gameplay' }]
 export const cat = (id: string) => CATS.find((c) => c.id === id) ?? CATS[0]
 export const RATINGS = [['perfect', 'Perfect'], ['funny', 'Funny'], ['usable', 'Usable'], ['boring', 'Boring'], ['false_positive', 'False positive'], ['duplicate', 'Duplicate']] as const
-export const STAGES: Record<string, string> = { audio: 'Listening for reactions', transcript: 'Transcribing Hebrew', moments: 'Finding moments', sounds: 'Checking sounds', facecam: 'Reading the facecam', context: 'Judging context', clips: 'Saving clips', done: 'Done' }
+export const STAGES: Record<string, string> = { audio: 'Listening for reactions', transcript: 'Transcribing Hebrew', voices: 'Telling voices apart', moments: 'Finding moments', sounds: 'Checking sounds', facecam: 'Reading the facecam', context: 'Judging context', clips: 'Saving clips', done: 'Done' }
 
 export function clock(t: number, tenths = false): string {
   const s = Math.max(0, t), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60)

@@ -1,11 +1,12 @@
-"""Live mode: as each segment file closes, analyse its audio and mark loud reactions. No AI model is loaded."""
+"""Live mode: as each segment file closes, analyse its audio and mark loud reactions. The only model used is the
+small voice model, which keeps a loud microphone from being marked as shouting."""
 from __future__ import annotations
 
 import queue
 import threading
 
-from . import audio
-from .media import pcm_chunks
+from . import audio, voices
+from .media import Source, pcm_chunks, read_pcm
 
 
 class LiveMonitor:
@@ -51,8 +52,15 @@ class LiveMonitor:
             j, skip = audio.join([f], [d]), 0.0
         self.prev = (rid, f, d)
         off = sum(r["duration"] for r in rows[:-1]) - skip
+        a = audio.Analysis(j)
+        if voices.find_model():
+            try:
+                src = Source.load(db, rid)
+                voices.label(a, voices.units_from_sound(a), lambda s, n: read_pcm(src, off + s, n, self.app.work_dir(rid), track))
+            except Exception as e:
+                db.note(rid, f"Live check could not tell voices apart: {e}")
         last = -99.0
-        for e in audio.Analysis(j).events:
+        for e in a.events:
             if e["start"] < skip or e["type"] not in ("scream", "repeated_shouting", "laughter") or e["strength"] * e["confidence"] < 0.3:
                 continue
             if e["start"] - last < 15:

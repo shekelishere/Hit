@@ -7,6 +7,7 @@ declines automated access the app says so instead of working around it.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import threading
@@ -16,14 +17,14 @@ from datetime import datetime
 import httpx
 
 from .config import Settings
-from .media import popen_kw
+from .media import MediaError, popen_kw
 
 SL = [sys.executable, "-m", "streamlink", "--no-config", "--webbrowser", "no"]
 _token: dict = {}
 _lock = threading.Lock()
 
 
-class KickError(RuntimeError):
+class KickError(MediaError):
     pass
 
 
@@ -115,6 +116,45 @@ def status(s: Settings) -> dict:
         except (httpx.HTTPError, ValueError, KeyError) as e:
             return {"state": "error", "message": f"Kick's official API did not answer ({type(e).__name__}).", "source": "official"}
     return {**probe_stream(media_url(s)), "source": "stream"}
+
+
+def _get(url: str) -> dict | list:
+    """Public JSON the Kick website itself loads. A refusal is reported, never worked around."""
+    try:
+        r = httpx.get(url, timeout=25, headers={"Accept": "application/json"}, follow_redirects=True)
+    except httpx.HTTPError as e:
+        raise KickError(f"Kick could not be reached ({type(e).__name__}).") from e
+    if r.status_code != 200:
+        raise KickError(explain(str(r.status_code))[1] if r.status_code in (403, 404) else f"Kick answered with code {r.status_code}.")
+    try:
+        return r.json()
+    except ValueError as e:
+        raise KickError("Kick gave an unreadable answer.") from e
+
+
+def videos(channel: str) -> list[dict]:
+    """Public past streams, newest first."""
+    out = []
+    for v in _get(f"https://kick.com/api/v2/channels/{channel}/videos") or []:
+        m = v.get("video") or {}
+        if v.get("is_live") or not m.get("uuid") or m.get("is_private") or m.get("status", "public") != "public":
+            continue
+        out.append({"url": f"https://kick.com/{channel}/videos/{m['uuid']}", "title": v.get("session_title") or "", "duration": (v.get("duration") or 0) / 1000,
+                    "start": str(v.get("start_time") or "")[:19].replace(" ", "T") + "Z", "category": next((c.get("name") for c in v.get("categories") or []), ""), "views": m.get("views")})
+    return out
+
+
+def find_video(url: str) -> dict:
+    """Playlist address and title of a public past stream. Streamlink 8.7 looks for the channel number in the web page,
+    where Kick no longer puts it, so the number is taken from the channel data here."""
+    m = re.match(r"https?://(?:www\.)?kick\.com/([\w-]+)/videos/([\w-]+)", url)
+    if not m:
+        raise KickError("Paste a Kick video address such as https://kick.com/kimi093/videos/…")
+    cid = _get(f"https://kick.com/api/v2/channels/{m[1]}").get("id")
+    d = _get(f"https://web.kick.com/api/v1/channels/{int(cid)}/videos/{m[2]}").get("data") or {}
+    if not str(d.get("recording_url") or "").startswith("https://"):
+        raise KickError("Kick lists this video but gives no recording for it.")
+    return {"media": d["recording_url"], "title": d.get("title") or ""}
 
 
 def record_cmd(url: str, quality: str) -> list[str]:

@@ -1,6 +1,6 @@
 import { FolderOpen, MessageSquareText, Play, Square, Trash2, Upload } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import { STAGES, api, clock, size, type Engines, type Rec, type Status } from './api'
+import { STAGES, api, clock, size, type Engines, type Past, type Rec, type Status } from './api'
 import { Bar, Dialog, useAct, useToast } from './ui'
 
 const SOURCE: Record<string, string> = { live: 'Recorded live', import: 'Imported', watch: 'Watch folder', vod: 'Kick video' }
@@ -23,7 +23,10 @@ export function Recordings({ st, engines }: { st: Status | null; engines: Engine
     setBusy(false); load()
   }
   const browse = async () => { const r = await act(() => api<{ path: string }>('/pick', 'POST', { kind: 'video' })); if (r?.path) { setPath(r.path); add(r.path) } }
-  const vod = async () => { if (await act(() => api('/recordings/vod', 'POST', { url }), 'Download started.')) setUrl('') }
+  const vod = async (u = url) => { if (await act(() => api('/recordings/vod', 'POST', { url: u }), 'Download started.')) { setUrl(''); setPast(null) } }
+  const [past, setPast] = useState<Past[] | null>(null)
+  const [looking, setLooking] = useState(false)
+  const find = async () => { setLooking(true); const r = await act(() => api<Past[]>('/channel/videos')); setLooking(false); if (r) setPast(r) }
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-6 max-md:p-4">
@@ -40,7 +43,8 @@ export function Recordings({ st, engines }: { st: Status | null; engines: Engine
           <p className="mb-3 text-[13px] text-soft">Public past broadcasts only. Kick may decline automated access; the app will say so.</p>
           {st?.vod?.state === 'running' ? (
             <div className="flex h-9 items-center gap-3"><span className="num flex-1">{st.vod.message} · {size(st.vod.bytes)}</span><button type="button" className="btn btn-stop" onClick={() => act(() => api('/recordings/vod', 'DELETE'))}>Stop download</button></div>
-          ) : <div className="flex gap-2"><input id="vod" className="field" placeholder="https://kick.com/kimi093/videos/…" value={url} onChange={(e) => setUrl(e.target.value)} /><button className="btn">Download</button></div>}
+          ) : <div className="flex gap-2"><input id="vod" className="field" placeholder="https://kick.com/kimi093/videos/…" value={url} onChange={(e) => setUrl(e.target.value)} /><button className="btn">Download</button><button type="button" className="btn" disabled={looking} onClick={find}>{looking ? 'Looking…' : 'Past streams'}</button></div>}
+          {past && st?.vod?.state !== 'running' && (past.length ? <ul className="mt-3 max-h-56 divide-y divide-line overflow-y-auto">{past.map((v) => <li key={v.url} className="flex items-center gap-3 py-2"><span className="min-w-0 flex-1"><span dir="auto" className="block truncate">{v.title || 'Untitled stream'}</span><span className="num text-[12px] text-dim">{new Date(v.start).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} · {clock(v.duration)}{v.category && ` · ${v.category}`}</span></span><button type="button" className="btn h-8" aria-label={`Download ${v.title}`} onClick={() => vod(v.url)}>Download</button></li>)}</ul> : <p className="mt-3 text-[13px] text-soft">This channel has no public past streams.</p>)}
           {st?.vod?.state === 'failed' && <p className="mt-2 text-[13px] text-warn">{st.vod.message}</p>}
         </form>
       </div>
@@ -80,7 +84,7 @@ function Row({ r, load, onRemove, onChat }: { r: Rec; load: () => void; onRemove
         </div>
       </div>
       {active && <div className="mt-3 max-w-xl"><div className="mb-1 flex justify-between gap-4 text-[13px]"><span className={j.state === 'waiting' ? 'text-warn' : 'text-soft'}>{j.state === 'queued' ? 'Waiting in line' : j.state === 'waiting' ? j.message : STAGES[j.stage] ?? 'Starting'}{j.state === 'running' && j.message && <span className="text-dim"> · {j.message}</span>}</span><span className="num">{Math.round(j.progress * 100)}%</span></div><Bar value={j.progress * 100} tone={j.state === 'waiting' ? 'warn' : 'go'} /></div>}
-      {!active && r.status === 'ready' && <p className="mt-3 text-[13px] text-soft">{j?.state === 'done' ? <><a className="text-go underline-offset-2 hover:underline" href="#review">{r.clips} {r.clips === 1 ? 'clip' : 'clips'}</a>{r.best != null && ` · best score ${Math.round(r.best)}`}{r.lines > 0 && ` · ${r.lines} transcript lines${r.stages.transcript === 'partial' ? ' (around loud moments only)' : ''}`}{r.chat_messages > 0 && ` · ${r.chat_messages} chat messages`}</> : j?.state === 'cancelled' ? 'Processing was stopped. Finished steps are kept.' : !j ? 'Not processed yet.' : null}</p>}
+      {!active && r.status === 'ready' && <p className="mt-3 text-[13px] text-soft">{j?.state === 'done' ? <><a className="text-go underline-offset-2 hover:underline" href="#review">{r.clips} {r.clips === 1 ? 'clip' : 'clips'}</a>{r.best != null && ` · best score ${Math.round(r.best)}`}{r.lines > 0 && ` · ${r.lines} transcript lines${r.stages.transcript === 'partial' ? ' (around loud moments only)' : ''}`}{r.chat_messages > 0 && ` · ${r.chat_messages} chat messages`}{r.stages.perf && <span className="num block text-dim" title={Object.entries(r.stages.perf.stages).map(([k, v]) => `${STAGES[k] ?? k}: ${Math.round(v.seconds)} s, ${size(v.ram)}${v.gpu != null ? `, GPU ${v.gpu}%` : ''}`).join('\n')}>Processed in {clock(r.stages.perf.seconds)} · {r.stages.perf.speed.toFixed(1)}× real time · memory up to {size(r.stages.perf.ram)}{r.stages.perf.gpu != null && ` · GPU average ${r.stages.perf.gpu}%`}{r.stages.perf.vram ? `, graphics memory up to ${size(r.stages.perf.vram)}` : ''}</span>}</> : j?.state === 'cancelled' ? 'Processing was stopped. Finished steps are kept.' : !j ? 'Not processed yet.' : null}</p>}
       {j?.state === 'failed' && <p className="mt-3 text-[13px] text-stop">Processing stopped: {j.error}</p>}
       {r.status === 'recording' && <p className="mt-3 text-[13px] text-go">Recording now</p>}
       {r.error && <p className="mt-2 text-[13px] text-stop">{r.error}</p>}

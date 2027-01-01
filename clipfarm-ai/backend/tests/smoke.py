@@ -42,7 +42,17 @@ def speech():
     return x
 
 
+def check_shortcut():
+    """The installer's desktop shortcut must lead to this copy, even under a Hebrew folder name."""
+    ps = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'ClipFarm AI.lnk')).TargetPath"
+    got = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True).stdout.decode("utf-8", "replace").strip()
+    print("shortcut ->", got)
+    assert got and Path(got).resolve() == (app / "Start ClipFarm.bat").resolve(), "the desktop shortcut is wrong"
+
+
 def main():
+    if os.name == "nt":
+        check_shortcut()
     work.mkdir(parents=True, exist_ok=True)
     write_wav(work / "a.wav", speech())
     video = work / "סטרים בדיקה.mkv"
@@ -82,6 +92,7 @@ def main():
             i = probe(str(f))
             print(mode, f.name, round(i["duration"], 1), "s")
             assert abs(i["duration"] - (d["end"] - d["start"])) < 12 and i["audio"]
+        print("performance", r["stages"]["perf"])
         print("system", call("/status")["system"])
         print("SMOKE TEST PASSED")
     finally:

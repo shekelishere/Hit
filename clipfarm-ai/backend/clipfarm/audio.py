@@ -168,9 +168,18 @@ class Analysis:
         self.f = f
         self.n = len(f["db"])
         self.seconds = self.n / FPS
+        self.who: np.ndarray | None = None      # speaker per frame: 0 streamer, 1+ others, -1 nobody
         self._classify()
         self._baseline()
         self._speaker()
+        self.events = sorted(self._events(), key=lambda e: e["start"])
+
+    def set_voices(self, who: np.ndarray) -> None:
+        """Judge each person against their own normal voice from here on."""
+        self.who = who[: self.n]
+        self._baseline()
+        self.voices = 2 if (self.who > 0).any() else 1
+        self.main_voice = np.where(self.who == 0, 0.97, np.where(self.who > 0, 0.08, np.nan)).astype(np.float32)
         self.events = sorted(self._events(), key=lambda e: e["start"])
 
     # -- what kind of sound -------------------------------------------------
@@ -209,7 +218,9 @@ class Analysis:
         step = int(self.BLOCK * FPS)
         blocks = max(1, int(np.ceil(self.n / step)))
         use = self.voiced & (self.speechy > 0.25)
-        if use.sum() < FPS * 3:
+        if self.who is not None and (self.voiced & (self.who == 0)).sum() >= FPS * 3:
+            use = self.voiced & (self.who == 0)
+        elif use.sum() < FPS * 3:
             use = self.voiced
         idx = np.flatnonzero(use)
         rows = []
@@ -238,6 +249,15 @@ class Analysis:
         x = (np.arange(blocks) + 0.5) * step
         i = np.arange(self.n)
         self.base_db, self.base_sd, self.base_f0, self.base_f0sd = (np.interp(i, x, r[:, c]).astype(np.float32) for c in range(4))
+        if self.who is not None:
+            other = (self.who > 0) & self.voiced
+            if other.sum() >= FPS * 2:
+                typical = np.median(db[other]), np.median(f0[other])
+                for k in np.unique(self.who[self.who > 0]):
+                    m = self.who == k
+                    v = m & self.voiced
+                    # Someone heard only briefly may have been shouting the whole time, so use the typical guest.
+                    self.base_db[m], self.base_f0[m] = (np.median(db[v]), np.median(f0[v])) if v.sum() >= FPS * 15 else typical
         self.over = db - self.base_db                                  # dB above normal talking
         self.semi = np.where(self.voiced, 12 * np.log2(np.maximum(f0, 1) / self.base_f0), 0).astype(np.float32)
         f_flat = self.f["flat"]
@@ -346,7 +366,11 @@ class Analysis:
         ev += self._laughter()
         ev += self._impacts()
         # Distortion: samples pinned at full scale.
-        for a, b in runs(smooth(f["clip"], 10) > 0.01, 5, 25):
+        pinned = runs(smooth(f["clip"], 10) > 0.01, 5, 25)
+        allowed = max(3, int(self.seconds / 150))
+        if len(pinned) > allowed:   # a microphone set too loud clips all the time; only its worst moments say anything
+            pinned = sorted(sorted(pinned, key=lambda r: -float(f["clip"][r[0]:r[1]].sum()))[:allowed])
+        for a, b in pinned:
             ev.append(self._ev("mic_distortion", a, b, float(f["clip"][a:b].mean()) * 8 + 0.3, 0.8))
         # Escalation: loudness climbing across 6-20 s of talking.
         sec = int(FPS)

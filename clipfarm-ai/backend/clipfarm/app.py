@@ -123,12 +123,14 @@ class App:
         v["cancel"] = threading.Event()
         out = s.recordings_path() / f"vod_{time.strftime('%Y-%m-%d_%H-%M-%S')}.ts"
         try:
-            pr = kick.probe_stream(url)
+            found = kick.find_video(url)
+            media = found["media"]
+            pr = kick.probe_stream(media)
             if pr["state"] != "live":
                 raise MediaError(pr["message"] or "Kick returned no playable video at this address.")
             out.parent.mkdir(parents=True, exist_ok=True)
             with open(out, "wb") as f:
-                p = subprocess.Popen(kick.record_cmd(url, s.quality), stdout=f, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, **popen_kw())
+                p = subprocess.Popen([*kick.record_cmd(media, s.quality), "--stream-segment-threads", "4"], stdout=f, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, **popen_kw())
                 errs: list[bytes] = []
                 threading.Thread(target=lambda: errs.extend(p.stderr), daemon=True).start()
                 v["message"] = "Downloading"
@@ -141,7 +143,7 @@ class App:
                         raise MediaError("Download stopped." if v["cancel"].is_set() else "Download stopped: the disk is almost full.")
             if p.returncode or out.stat().st_size == 0:
                 raise MediaError(kick.explain(b" ".join(errs[-3:]).decode("utf-8", "replace"))[1] or "The download failed.")
-            v.update(state="done", recording=self.import_file(str(out), pr.get("title") or out.stem, "vod"), message="")
+            v.update(state="done", recording=self.import_file(str(out), found["title"] or out.stem, "vod"), message="")
         except Exception as e:
             if out.exists() and out.stat().st_size == 0:
                 out.unlink()

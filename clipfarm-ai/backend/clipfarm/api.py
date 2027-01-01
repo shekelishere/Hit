@@ -195,6 +195,11 @@ def create(app_state: App | None = None, background: bool = True) -> FastAPI:
         st.import_vod(b.url.strip())
         return {"ok": True}
 
+    @api.get("/api/channel/videos")
+    def channel_videos():
+        from .kick import videos
+        return videos(st.settings.get().channel)
+
     @api.delete("/api/recordings/vod")
     def vod_stop():
         if st.vod and "cancel" in st.vod:
