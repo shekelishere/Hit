@@ -9,7 +9,7 @@ Clips keep the original picture and sound. ClipFarm never adds subtitles, waterm
 1. Put the `clipfarm-ai` folder on the drive where you have space, for example `D:\clipfarm-ai`.
 2. Double-click **Install.bat**. It downloads about 2 GB: Python packages, FFmpeg, a speech engine for AMD graphics and the ivrit.ai Hebrew model. If it is interrupted, run it again and it continues.
 3. It offers a language model (2.5 GB more). You can say no and add it later by running Install.bat again.
-4. Double-click **Start ClipFarm.bat**. The dashboard opens at <http://127.0.0.1:8787>.
+4. Open **ClipFarm AI** on the desktop, or double-click **Start ClipFarm.bat**. The dashboard opens at <http://127.0.0.1:8787>.
 
 To check an installation, run `Install.bat` again; it finishes with a list of what works and what is missing. Scores, clips and settings are in the `data` folder. Update by replacing the other files and keeping `data`, `models` and `tools`.
 
@@ -32,7 +32,7 @@ Ratings shift later scores by up to 15 points once there are three of them. Rese
 
 **Record a live stream.** Settings → Channel: turn on *Watch the channel* and, if you like, *Record automatically*. Or press **Start recording** at the top. If the connection drops, recording continues in a new file and the gap is shown.
 
-**Import a past stream.** Recordings → paste the address of a Kick VOD you are allowed to download.
+**Import a past stream.** Recordings → *Past streams* lists the public past streams of your channel. Press Download next to one, or paste the address of a Kick video you are allowed to download.
 
 **Record with OBS instead.** If it is your own stream, this is the most reliable route. Set OBS to record MKV and set the same folder under Settings → Storage → *Watch folder*. New files are imported when OBS finishes them. If OBS records your microphone on its own track, choose that track under Hebrew transcription: ClipFarm then hears only you, not teammates or the game.
 
@@ -61,7 +61,7 @@ The defaults are meant for this PC. Only one model is loaded at a time, and it i
 | Settings says speech runs "on the processor" | Delete `tools\whisper` and run Install.bat. Update the AMD driver. |
 | "The speech model could not be loaded" | Another app is probably using the graphics memory. Close it and process again; finished parts are kept. |
 | Kick status stays unknown, or recording will not start | Kick sometimes answers automated tools with a browser check. ClipFarm does not get around it. Add free API keys (kick.com → Settings → Developer) for live status, or record with OBS. |
-| Everything a teammate shouts becomes a clip | Record the microphone on its own OBS track and choose it in Settings. |
+| Everything a teammate shouts becomes a clip | ClipFarm tells voices apart, but not perfectly. Record the microphone on its own OBS track and choose it in Settings. |
 | Port 8787 is used | `"Start ClipFarm.bat" --port 8790` |
 
 ## Rights
