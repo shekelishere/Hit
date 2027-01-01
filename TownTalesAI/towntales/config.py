@@ -31,6 +31,7 @@ DEFAULT_SETTINGS = {
     "voice_pitch": -1.0,
     "target_seconds": 45,
     "image_quality": "standard",
+    "image_style": "roblox",
     "story_model": "qwen3-4b",
     "music_mood": "auto",
     "music_volume": 0.55,

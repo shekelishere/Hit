@@ -23,7 +23,7 @@ LEAD_IN, GAP, GAP_BEFORE_LAST, TAIL = 0.12, 0.26, 0.8, 1.7
 MIN_SECONDS, MAX_SECONDS = 30.0, 60.0
 RENDER_KEYS = ("subtitles", "subtitle_color", "subtitle_size", "subtitle_position", "fog", "grain", "motion", "encoder", "video_quality")
 MIX_KEYS = ("music_mood", "music_volume", "sfx_volume", "music_file")
-OPTION_KEYS = ("voice", "voice_speed", "voice_pitch", "target_seconds", "image_quality", *RENDER_KEYS, *MIX_KEYS)
+OPTION_KEYS = ("voice", "voice_speed", "voice_pitch", "target_seconds", "image_quality", "image_style", *RENDER_KEYS, *MIX_KEYS)
 
 
 def digest(*parts) -> str:
@@ -47,17 +47,22 @@ def size_of(doc: dict) -> tuple[int, int]:
     return config.IMAGE_SIZES[doc["options"]["image_quality"]]
 
 
+def style_of(doc: dict) -> str:
+    return doc["options"].get("image_style", "film")  # projects made before styles existed are film
+
+
 def place_hash(doc: dict) -> str:
-    return digest("place", images.place_prompt(doc["bible"]), size_of(doc), doc["seed"], doc["bible"].get("seed", 0))
+    return digest("place", images.place_prompt(doc["bible"], style_of(doc)), size_of(doc), doc["seed"], doc["bible"].get("seed", 0))
 
 
 def person_hash(doc: dict, person: dict) -> str:
-    return digest("person", images.person_prompt(person, doc["bible"]), size_of(doc), doc["seed"], person.get("seed", 0))
+    return digest("person", images.person_prompt(person, doc["bible"], style_of(doc)), size_of(doc), doc["seed"], person.get("seed", 0))
 
 
 def image_hash(doc: dict, scene: dict) -> str:
     people = [person_hash(doc, p) for p in doc["bible"]["people"] if p["id"] in scene["people"]]
-    return digest("image", images.scene_prompt(scene, doc["bible"]), size_of(doc), scene["seed"], people, place_hash(doc))
+    return digest("image", images.scene_prompt(scene, doc["bible"], style_of(doc)), size_of(doc), scene["seed"], people,
+                  place_hash(doc) if scene.get("shows_town", True) else "")
 
 
 def voice_hash(doc: dict, scene: dict, fit: float = 1.0) -> str:
@@ -136,7 +141,7 @@ class Pipeline:
                 s = story.write_story(llm, doc["topic"], doc["options"]["target_seconds"], seed,
                                       lambda f, m: self.report("story", 0.6 * f, m))
                 text, title, premise = s["text"], s["title"], s["premise"]
-            board = story.storyboard(llm, title, text, seed, lambda f, m: self.report("story", 0.6 + 0.4 * f, m))
+            board = story.storyboard(llm, title, text, seed, style_of(doc), lambda f, m: self.report("story", 0.6 + 0.4 * f, m))
         if not own:
             db.remember_idea(title, premise)
         doc.update(title=title, premise=premise, draft_text="", seed=seed, **board)
@@ -197,23 +202,26 @@ class Pipeline:
         if not scenes:
             raise RuntimeError("That scene no longer exists.")
         used = {p for s in scenes for p in s["people"]}
-        todo = [("place", "place.png", place_hash(doc), images.place_prompt(doc["bible"]), [], doc["seed"] + doc["bible"].get("seed", 0), "Building the town")]
+        todo = []
+        if any(s.get("shows_town", True) for s in scenes):
+            todo.append(("place", "place.png", place_hash(doc), images.place_prompt(doc["bible"], style_of(doc)), [], doc["seed"] + doc["bible"].get("seed", 0), "Building the town"))
         refs = {}
         for i, p in enumerate(doc["bible"]["people"]):
             file = f"person_{i}.png"
             refs[p["id"]] = file
             if p["id"] in used:
-                todo.append((f"person:{i}", file, person_hash(doc, p), images.person_prompt(p, doc["bible"]), [],
+                todo.append((f"person:{i}", file, person_hash(doc, p), images.person_prompt(p, doc["bible"], style_of(doc)), [],
                              doc["seed"] + 11 + i + p.get("seed", 0), f"Casting {p['id']}"))
         for s in scenes:
             n = doc["scenes"].index(s) + 1
-            files = [refs[p["id"]] for p in doc["bible"]["people"] if p["id"] in s["people"]] + ["place.png"]
-            todo.append((f"image:{s['id']}", f"image_{s['id']}.png", image_hash(doc, s), images.scene_prompt(s, doc["bible"]),
+            files = [refs[p["id"]] for p in doc["bible"]["people"] if p["id"] in s["people"]] + (["place.png"] if s.get("shows_town", True) else [])
+            todo.append((f"image:{s['id']}", f"image_{s['id']}.png", image_hash(doc, s), images.scene_prompt(s, doc["bible"], style_of(doc)),
                          files, s["seed"], f"Scene {n} of {len(doc['scenes'])}"))
         assets = db.get_assets(self.pid)
         todo = [x for x in todo if not fresh(assets, self.pid, x[0], x[2])]
         for i, (key, file, h, prompt, files, seed, label) in enumerate(todo):
-            images.generate(prompt, size, seed, [self.dir / f for f in files], self.dir / file,
+            paths = [images.town_view(self.dir / f, seed, self.dir / "town_view.png") if f == "place.png" else self.dir / f for f in files]
+            images.generate(prompt, size, seed, paths, self.dir / file,
                             lambda f, m, i=i, l=label: self.report("images", (i + f) / len(todo), f"{l}: {m.lower()}"), self.cancelled)
             db.set_asset(self.pid, key, file, h, {"width": size[0], "height": size[1]})
         self.report("images", 1, "Pictures ready")

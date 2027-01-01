@@ -5,13 +5,13 @@ export type Job = {
 }
 export type VideoInfo = { duration: number; bytes: number; version: number; stale: boolean; width: number; height: number; fps: number }
 export type Scene = {
-  id: string; text: string; visual: string; people: string[]; camera: string; atmosphere: string; sfx: string; seed: number
+  id: string; text: string; visual: string; people: string[]; shows_town?: boolean; camera: string; atmosphere: string; sfx: string; seed: number
   image?: number | null; image_stale?: boolean; start?: number | null; end?: number | null
 }
 export type Person = { id: string; look: string; seed: number }
 export type Bible = { people: Person[]; setting: string; palette: string; mood: string; seed: number }
 export type Options = {
-  voice: string; voice_speed: number; voice_pitch: number; target_seconds: number; image_quality: string
+  voice: string; voice_speed: number; voice_pitch: number; target_seconds: number; image_quality: string; image_style?: string
   music_mood: string; music_file?: string | null; music_volume: number; sfx_volume: number
   subtitles: boolean; subtitle_color: string; subtitle_size: number; subtitle_position: number
   fog: number; grain: number; motion: number; encoder: string; video_quality: string

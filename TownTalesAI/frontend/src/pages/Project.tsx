@@ -40,11 +40,14 @@ function SceneEditor({ c, s, n }: { c: Ctx; s: Scene; n: number }) {
       <div className="scene-form">
         <Field label="Narration" hint={n === 1 ? 'The first scene opens with "In this town".' : undefined}>{(id) => <Area id={id} value={s.text} disabled={busy} maxLength={500} onChange={(text) => up({ text })} />}</Field>
         <Field label="Picture">{(id) => <Area id={id} value={s.visual} disabled={busy} maxLength={800} rows={3} onChange={(visual) => up({ visual })} />}</Field>
-        {p.bible && p.bible.people.length > 0 && (
-          <fieldset className="chips"><legend>Who is in it</legend>
+        {p.bible && (
+          <fieldset className="chips"><legend>In the picture</legend>
             {p.bible.people.map((x) => <label key={x.id}><input type="checkbox" disabled={busy} checked={s.people.includes(x.id)} onChange={(e) => up({ people: e.target.checked ? [...s.people, x.id] : s.people.filter((y) => y !== x.id) })} /><span>{x.id}</span></label>)}
+            <label><input type="checkbox" disabled={busy} checked={s.shows_town ?? true} onChange={(e) => up({ shows_town: e.target.checked })} /><span>The town</span></label>
           </fieldset>
         )}
+      </div>
+      <div className="scene-more">
         {settings && (
           <div className="grid3">
             <Field label="Camera">{(id) => <Select id={id} disabled={busy} value={s.camera} onChange={(camera) => up({ camera })} options={settings.choices.cameras} />}</Field>
@@ -63,7 +66,7 @@ function SceneTools({ c, s, i, onGone }: { c: Ctx; s: Scene; i: number; onGone: 
   const [ask, setAsk] = useState(false)
   const move = (d: number) => edit((q) => { const l = [...q.scenes]; const at = l.findIndex((x) => x.id === s.id); [l[at], l[at + d]] = [l[at + d], l[at]]; return { scenes: l } })
   const add = () => {
-    const scene: Scene = { id: newId(), text: 'Write what the narrator says here.', visual: s.visual, people: s.people, camera: s.camera === 'push_in' ? 'pull_out' : 'push_in', atmosphere: s.atmosphere, sfx: 'none', seed: 0 }
+    const scene: Scene = { id: newId(), text: 'Write what the narrator says here.', visual: s.visual, people: s.people, shows_town: s.shows_town, camera: s.camera === 'push_in' ? 'pull_out' : 'push_in', atmosphere: s.atmosphere, sfx: 'none', seed: 0 }
     edit((q) => { const l = [...q.scenes]; l.splice(l.findIndex((x) => x.id === s.id) + 1, 0, scene); return { scenes: l } })
     onGone(scene.id)
   }
@@ -141,6 +144,7 @@ export function LookAndSound({ o, set, settings, disabled }: { o: Options; set: 
         </>}
       </section>
       <section className="stack"><h2>Picture and motion</h2>
+        <Field label="Picture style" hint="Changing this redraws every picture.">{(id) => <Select id={id} disabled={disabled} value={o.image_style ?? 'film'} onChange={(image_style) => set({ image_style })} options={[['roblox', 'Roblox'], ['film', 'Realistic film']]} />}</Field>
         <Field label="Picture size" hint="Changing this redraws every picture.">{(id) => <Select id={id} disabled={disabled} value={o.image_quality} onChange={(image_quality) => set({ image_quality })} options={[['draft', 'Draft, fastest'], ['standard', 'Standard'], ['high', 'High, slowest']]} />}</Field>
         <Slider label="Camera movement" disabled={disabled} value={o.motion} min={0} max={1.5} step={0.1} show={pct} onChange={(motion) => set({ motion })} />
         <Slider label="Fog" disabled={disabled} value={o.fog} min={0} max={1} step={0.05} show={pct} onChange={(fog) => set({ fog })} />

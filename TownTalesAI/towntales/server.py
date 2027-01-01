@@ -21,7 +21,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import __version__, auth, config, db, engines, models, pipeline, push, sound, story, tailscale, tts
+from . import __version__, auth, config, db, engines, images, models, pipeline, push, sound, story, tailscale, tts
 
 User = Annotated[dict, Depends(auth.require_user)]
 Local = Annotated[dict, Depends(auth.require_local)]
@@ -178,6 +178,7 @@ class Options(BaseModel):
     voice_pitch: float | None = Field(None, ge=-4, le=2)
     target_seconds: Seconds | None = None
     image_quality: Literal["draft", "standard", "high"] | None = None
+    image_style: Literal[tuple(images.STYLES)] | None = None
     music_mood: Literal["auto", "dread", "sorrow", "ritual", "static"] | None = None
     music_file: str | None = Field(None, max_length=200)
     music_volume: float | None = Field(None, ge=0, le=1)
@@ -234,6 +235,7 @@ class Scene(BaseModel):
     text: str = Field(max_length=500)
     visual: str = Field(max_length=800)
     people: list[Annotated[str, Field(max_length=60)]] = Field(max_length=3)
+    shows_town: bool = True
     camera: Literal[tuple(story.CAMERAS)]
     atmosphere: Literal[tuple(story.ATMOSPHERES)]
     sfx: Literal[tuple(story.SFX)]

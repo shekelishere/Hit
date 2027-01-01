@@ -134,3 +134,81 @@ def test_download_resumes_and_verifies(tmp_path):
     models.fetch(f"http://127.0.0.1:{srv.server_port}/m", dest, expected_sha=hashlib.sha256(data).hexdigest())
     assert dest.read_bytes() == data and ranges == ["bytes=1000000-"]
     srv.shutdown()
+
+
+def test_story_lands_on_its_twist():
+    last = "He was never guarding them from the lake."
+    body = [f"Line {n} says something else entirely." for n in range(8)]
+    assert story.land([*body, last, "The door clicked shut."], last).endswith(last)
+    assert story.land(body, last).endswith(last)
+    assert story.land([body[0], last, *body[1:]], last).count(last) == 1
+
+
+def test_examples_meet_their_own_rules_and_cannot_be_copied():
+    for e in story.EXEMPLARS:
+        assert len(e["beats"]) == 6 and e["truth"] and e["trick"]
+        assert len(e["story"].split(".")[0].split()) <= 14
+        assert any("copies" in p for p in story.problems(e["story"], 45))
+    assert not story.copied(TALE)
+
+
+class FakeWriter:
+    """Answers like the model does, including its habit of writing on after the last line."""
+
+    def __init__(self):
+        self.prompts = []
+
+    def ask(self, system, user, schema, *a, **k):
+        self.prompts.append(user)
+        want = schema["properties"]
+        if "number" in want:
+            return {"number": 2}
+        if "beats" in want:
+            return {"subject": "s", "hook": "In this town, the ferry leaves with nobody on board.", "beats": ["b"] * 5, "last_line": "The ferryman rowed past my house.", "title": "Low Water"}
+        return {"narration": ["In this town, the ferry leaves with nobody on board."] + [f"On day {n} Anna carried two lamps to the dock." for n in range(7)] + ["The ferryman rowed past my house.", "Then it was quiet."]}
+
+
+@pytest.mark.parametrize("topic", ["", "the ferry never stops"])
+def test_write_story_varies_the_twist(topic):
+    from towntales import db
+    db.init()
+    seen = set()
+    for seed in range(4):
+        s = story.write_story(FakeWriter(), topic, 32, seed, lambda p, m: None)
+        assert s["text"].endswith("rowed past my house.")
+        truth = next(e["truth"] for e in story.EXEMPLARS if e["truth"] in s["premise"])
+        assert truth not in seen
+        seen.add(truth)
+        db.remember_idea(s["title"], s["premise"])
+
+
+def test_town_picture_only_guides_shots_that_show_the_town(tmp_path):
+    from PIL import Image
+    from towntales import images, pipeline
+    d = pipeline.new_doc()
+    d["bible"] = {"people": [], "setting": "a street", "palette": "blue", "mood": "dread"}
+    out, inn = ({"visual": "A door.", "people": [], "seed": 1, "shows_town": t} for t in (True, False))
+    assert "reference image 1" in images.scene_prompt(out, d["bible"]) and "reference image" not in images.scene_prompt(inn, d["bible"])
+    before = [pipeline.image_hash(d, s) for s in (out, inn)]
+    d["bible"]["seed"] = 5  # a new town picture
+    after = [pipeline.image_hash(d, s) for s in (out, inn)]
+    assert before[0] != after[0] and before[1] == after[1]
+    Image.linear_gradient("L").resize((432, 768)).save(tmp_path / "place.png")
+    views = {images.town_view(tmp_path / "place.png", n, tmp_path / f"{n}.png").read_bytes() for n in range(6)}
+    assert len(views) == 6 and Image.open(tmp_path / "0.png").size == (432, 768)
+
+
+def test_picture_style_changes_the_prompt_and_makes_pictures_stale():
+    from towntales import images, pipeline
+    d = pipeline.new_doc()
+    d["bible"] = {"people": [{"id": "Hale", "look": "old man"}], "setting": "a street", "palette": "blue", "mood": "dread"}
+    scene = {"visual": "Hale waits.", "people": ["Hale"], "seed": 1, "shows_town": True}
+    assert d["options"]["image_style"] == "roblox" and "Roblox" in images.scene_prompt(scene, d["bible"], "roblox")
+    before = pipeline.image_hash(d, scene)
+    d["options"]["image_style"] = "film"
+    assert pipeline.image_hash(d, scene) != before and "35mm" in images.scene_prompt(scene, d["bible"], "film")
+
+
+def test_people_named_in_a_shot_are_always_in_it():
+    assert story.in_frame({"people": [], "visual": "The narrator climbs toward Dale."}, ["Narrator", "Dale"]) == ["Narrator", "Dale"]
+    assert story.in_frame({"people": ["Dale"], "visual": "A hand on a rail."}, ["Narrator", "Dale"]) == ["Dale"]

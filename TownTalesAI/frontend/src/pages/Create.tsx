@@ -85,6 +85,7 @@ export default function Create() {
           <div className="grid2">
             <Field label="Narrator">{(id) => <Select id={id} value={v.voice!} onChange={(voice) => setOpt({ ...opt, voice })} options={settings.voices.map((x) => [x.id, x.label])} />}</Field>
             {d.mode !== 'own' && <Field label="Length">{(id) => <Select id={id} value={String(v.target_seconds)} onChange={(s) => setOpt({ ...opt, target_seconds: Number(s) })} options={[['32', 'About 30 seconds'], ['45', 'About 45 seconds'], ['56', 'Just under 60 seconds']]} />}</Field>}
+            <Field label="Picture style">{(id) => <Select id={id} value={v.image_style!} onChange={(image_style) => setOpt({ ...opt, image_style })} options={[['roblox', 'Roblox'], ['film', 'Realistic film']]} />}</Field>
             <Field label="Picture size">{(id) => <Select id={id} value={v.image_quality!} onChange={(image_quality) => setOpt({ ...opt, image_quality })} options={[['draft', 'Draft, fastest'], ['standard', 'Standard'], ['high', 'High, slowest']]} />}</Field>
             <Field label="Music">{(id) => <Select id={id} value={v.music_mood!} onChange={(music_mood) => setOpt({ ...opt, music_mood })} options={[['auto', 'Match the story'], 'dread', 'sorrow', 'ritual', 'static']} />}</Field>
           </div>

@@ -18,8 +18,7 @@ export function Poster({ p, onPlay }: { p: ProjectCard; onPlay?: () => void }) {
         <span className="tag">{state}</span>
         {p.video && onPlay && <button className="play" aria-label={`Play ${titleOf(p)}`} onClick={onPlay}><svg viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z" /></svg></button>}
       </div>
-      <a {...link(`/project/${p.id}`)}><h3>{titleOf(p)}</h3></a>
-      <p>{ago(p.created)}{p.video?.stale ? ', edited since' : ''}</p>
+      <a {...link(`/project/${p.id}`)}><h3>{titleOf(p)}</h3><p>{ago(p.created)}{p.video?.stale ? ', edited since' : ''}</p></a>
     </article>
   )
 }
@@ -54,13 +53,14 @@ export function Home() {
 const WHAT: Record<string, string> = { story: 'Writing the story', images: 'Making the pictures', scene: 'Redrawing one picture', video: 'Making the video' }
 export function JobRow({ job, street }: { job: Job; street?: boolean }) {
   const project = useStore((s) => s.projects?.find((p) => p.id === job.project_id))
+  const Name = job.project_id ? 'a' : 'div'
   const live = job.status === 'running' || job.status === 'queued'
   const name = job.type === 'models' ? 'Downloads' : project ? titleOf(project) : job.title || 'New story'
   return (
     <article className={`job ${job.status}`}>
       <div className="row">
-        <div className="job-name">{job.project_id ? <a {...link(`/project/${job.project_id}`)}><h3>{name}</h3></a> : <h3>{name}</h3>}
-          <p>{job.type === 'models' ? 'Getting the AI models' : WHAT[job.params.target ?? 'video']}{!live && `, ${{ done: 'done', failed: 'failed', cancelled: 'stopped' }[job.status as 'done']} ${ago(job.finished ?? job.updated)}`}</p></div>
+        <Name {...(job.project_id ? link(`/project/${job.project_id}`) : {})} className="job-name"><h3>{name}</h3>
+          <p>{job.type === 'models' ? 'Getting the AI models' : WHAT[job.params.target ?? 'video']}{!live && `, ${{ done: 'done', failed: 'failed', cancelled: 'stopped' }[job.status as 'done']} ${ago(job.finished ?? job.updated)}`}</p></Name>
         {live && <button className="btn small" disabled={job.message === 'Stopping'} onClick={() => attempt(() => api(`/jobs/${job.id}/cancel`, 'POST'))}><Square />Stop</button>}
         {(job.status === 'failed' || job.status === 'cancelled') && <button className="btn small" onClick={() => attempt(async () => { await api(`/jobs/${job.id}/retry`, 'POST'); toast('Back in the queue') })}><RotateCcw />Try again</button>}
       </div>

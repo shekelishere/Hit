@@ -61,12 +61,19 @@ export function Field({ label, hint, children, error }: { label: string; hint?: 
 
 export function Area({ value, onChange, rows = 2, ...rest }: { value: string; onChange: (v: string) => void; rows?: number } & Omit<React.ComponentProps<'textarea'>, 'onChange' | 'value'>) {
   const ref = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => { // grow with the text
+  const grow = () => {
     const el = ref.current
-    if (!el) return
+    if (!el || !el.clientWidth) return
     el.style.height = 'auto'
     el.style.height = `${el.scrollHeight + 2}px`
-  }, [value])
+  }
+  useEffect(grow, [value])
+  useEffect(() => { // also when it first becomes visible or changes width
+    let width = 0
+    const o = new ResizeObserver(([e]) => { if (e.contentRect.width !== width) { width = e.contentRect.width; grow() } })
+    o.observe(ref.current!)
+    return () => o.disconnect()
+  }, [])
   return <textarea ref={ref} rows={rows} value={value} onChange={(e) => onChange(e.target.value)} {...rest} />
 }
 
