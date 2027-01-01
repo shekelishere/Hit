@@ -36,8 +36,8 @@ class Hub:
         self.worker: subprocess.Popen | None = None
 
     def start_worker(self) -> None:
-        self.worker = subprocess.Popen([sys.executable, "-m", "towntales.worker", "--attached"], cwd=config.ROOT,
-                                       stdin=subprocess.PIPE, **config.popen_flags())
+        self.worker = subprocess.Popen([sys.executable, "-m", "towntales.worker", "--parent", str(os.getpid())], cwd=config.ROOT,
+                                       stdin=subprocess.DEVNULL, **config.popen_flags())
 
     def send(self, event: dict) -> None:
         for q in list(self.listeners):
@@ -89,12 +89,7 @@ async def lifespan(_: FastAPI):
     task = asyncio.create_task(hub.watch())
     yield
     task.cancel()
-    if hub.worker and hub.worker.poll() is None:
-        hub.worker.stdin.close()
-        try:
-            hub.worker.wait(8)
-        except subprocess.TimeoutExpired:
-            hub.worker.kill()
+    # The worker watches this process and ends itself and its engines when it is gone.
 
 
 app = FastAPI(title="TownTales AI", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)

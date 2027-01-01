@@ -1,4 +1,5 @@
 import hashlib
+import time
 import http.server
 import threading
 
@@ -212,3 +213,15 @@ def test_picture_style_changes_the_prompt_and_makes_pictures_stale():
 def test_people_named_in_a_shot_are_always_in_it():
     assert story.in_frame({"people": [], "visual": "The narrator climbs toward Dale."}, ["Narrator", "Dale"]) == ["Narrator", "Dale"]
     assert story.in_frame({"people": ["Dale"], "visual": "A hand on a rail."}, ["Narrator", "Dale"]) == ["Dale"]
+
+
+def test_worker_loads_its_libraries_while_watching_and_ends_with_the_server():
+    """Loading numpy and friends used to deadlock on Windows while the worker watched its parent."""
+    import subprocess
+    import sys
+    child = "import os,sys,time;from towntales import worker;worker._exit_with_parent(int(sys.argv[1]));import towntales.pipeline;print('loaded',os.getpid(),flush=True);time.sleep(60)"
+    parent = ("import os,subprocess,sys;p=subprocess.Popen([sys.executable,'-c',sys.argv[1],str(os.getpid())],stdout=subprocess.PIPE,text=True);"
+              "print(p.stdout.readline(),flush=True);os._exit(0)")
+    started = time.time()
+    r = subprocess.run([sys.executable, "-c", parent, child], capture_output=True, text=True, timeout=50)  # pipes close only when the child is gone too
+    assert "loaded" in r.stdout and time.time() - started < 45

@@ -28,18 +28,6 @@ jobs:
         run: |
           tools\uv.exe pip install --python .venv\Scripts\python.exe pytest
           .venv\Scripts\python.exe -m pytest -q tests
-      - name: Where is the worker
-        shell: powershell
-        run: |
-          tools\uv.exe pip install --python .venv\Scripts\python.exe py-spy
-          Start-Process cmd -ArgumentList '/c','Start.bat --no-browser > diag.log 2>&1' -NoNewWindow
-          Start-Sleep 15
-          Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Select-Object ProcessId,ParentProcessId,CommandLine | Format-List
-          Get-CimInstance Win32_Process -Filter "Name='python.exe'" | ForEach-Object { .venv\Scripts\py-spy.exe dump --native --pid $_.ProcessId }
-          Get-ChildItem data\logs
-          Get-Content diag.log
-          Get-Process python -ErrorAction SilentlyContinue | Stop-Process -Force
-          exit 0
       - name: Start.bat and one real video
         run: |
           start "app" /b cmd /c "Start.bat --no-browser > app.log 2>&1"

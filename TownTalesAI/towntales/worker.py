@@ -15,15 +15,44 @@ import traceback
 from . import config, db
 
 
-def _exit_with_parent() -> None:
-    """The server holds our stdin open. When it goes away, so do we."""
-    def wait():
-        try:
-            while sys.stdin.buffer.read(1):
-                pass
-        except (OSError, ValueError):
-            pass
-        os._exit(0)
+def _exit_with_parent(pid: int) -> None:
+    """Ends this process, and any engine it started, as soon as the server is gone.
+
+    It must not do this by reading stdin: on Windows a pending read on a pipe
+    deadlocks the loading of numpy, OpenCV and ONNX Runtime.
+    """
+    if config.IS_WINDOWS:
+        import ctypes
+        from ctypes import wintypes as w
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.OpenProcess.restype = k.CreateJobObjectW.restype = k.GetCurrentProcess.restype = w.HANDLE
+        k.OpenProcess.argtypes = [w.DWORD, w.BOOL, w.DWORD]
+        k.WaitForSingleObject.argtypes = [w.HANDLE, w.DWORD]
+        k.SetInformationJobObject.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD]
+        k.AssignProcessToJobObject.argtypes = [w.HANDLE, w.HANDLE]
+
+        # A job that closes with this process takes the engines down with it.
+        class Limits(ctypes.Structure):
+            _fields_ = [("times", ctypes.c_int64 * 2), ("flags", w.DWORD), ("sets", ctypes.c_size_t * 2), ("count", w.DWORD),
+                        ("affinity", ctypes.c_size_t), ("classes", w.DWORD * 2), ("io", ctypes.c_uint64 * 6), ("memory", ctypes.c_size_t * 4)]
+        limits = Limits(flags=0x2000)  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        job = k.CreateJobObjectW(None, None)
+        if not (k.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits)) and k.AssignProcessToJobObject(job, k.GetCurrentProcess())):
+            logging.warning("engines are not tied to the worker, error %s", ctypes.get_last_error())
+        parent = k.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+
+        def wait():
+            if parent:
+                k.WaitForSingleObject(parent, 0xFFFFFFFF)
+            os._exit(0)
+    else:
+        import signal
+        os.setpgid(0, 0)
+
+        def wait():
+            while os.getppid() == pid:
+                time.sleep(0.5)
+            os.killpg(0, signal.SIGKILL)
     threading.Thread(target=wait, daemon=True).start()
 
 
@@ -75,8 +104,8 @@ def main() -> None:
     config.ensure_dirs()
     logging.basicConfig(filename=config.LOGS / "worker.log", level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", encoding="utf-8")
     db.init()
-    if "--attached" in sys.argv:
-        _exit_with_parent()
+    if "--parent" in sys.argv:
+        _exit_with_parent(int(sys.argv[sys.argv.index("--parent") + 1]))
     db.requeue_interrupted()
     while True:
         job = db.claim_next_job()

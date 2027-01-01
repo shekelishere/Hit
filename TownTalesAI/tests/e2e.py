@@ -51,8 +51,8 @@ def main() -> int:
             print(f"{time.time() - t0:7.0f}s {job['progress'] * 100:5.1f}%  {last}", flush=True)
         if job["status"] in ("done", "failed", "cancelled"):
             break
-        if job["status"] == "queued" and time.time() - t0 > 60:
-            print("STUCK: nothing picked the job up within a minute")
+        if not job["message"] and time.time() - t0 > 90:
+            print("STUCK: the job has not moved in 90 seconds")
             return 1
         if time.time() - t0 > a.minutes * 60:
             print("TIMEOUT")
