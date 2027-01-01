@@ -240,11 +240,13 @@ class Engine:
             + 0.10 * f.get("repeat", 0) + 0.10 * f.get("exclaim", 0),
             0.85 * laugh + 0.1 * f["intensity"]))
         heat = max(scream, f["intensity"], 0.6 * rage, 0.6 * f["raised"])
-        comp["profanity"] = c(100 * (1 - np.exp(-f["curse_weight"] / 5.5)) * (0.4 + 0.6 * min(1, heat * 1.4))) if self.has_text else None
+        # Several strong curses close together are worth a look even when nobody raises their voice.
+        spree = float(np.clip((f["curse_weight"] - 6) / 6, 0, 1)) if f["curses"] >= 3 and f["density"] > 1 else 0.0
+        comp["profanity"] = c(100 * (1 - np.exp(-f["curse_weight"] / 5.5)) * max(0.4 + 0.6 * min(1, heat * 1.4), 0.9 * spree)) if self.has_text else None
         llm = f.get("llm")
         humor = 60 * laugh + 50 * f["karma"] + 28 * f["excuse_after"] + 30 * f["argument"] + 14 * f["sarcasm"] + 18 * f["retries"] + 12 * f["fail"] \
             + 15 * float(f["chat_ref"] > 0 and (heat > .4 or laugh > .4)) + 10 * f["trash_talk"] + 14 * f["buildup"] + 12 * f["interruption"] + 12 * f["stretched"] \
-            + 16 * f.get("repeat", 0) + 8 * f.get("exclaim", 0)
+            + 30 * spree + 16 * f.get("repeat", 0) + 8 * f.get("exclaim", 0)
         if llm:
             humor = 0.5 * humor + 0.5 * llm["funny"] * 10
         comp["humor"] = c(humor) if self.has_text or laugh > 0 else None
@@ -287,7 +289,7 @@ class Engine:
         def sub(pts: float, text: str) -> None:
             pen.append({"points": -round(pts, 1), "text": text})
 
-        if f["curses"] and heat < .35 and laugh < .4 and not f["karma"] and f["argument"] < .5 and not f["fail"] and f["raised"] < .4 and f["contrast"] < .35:
+        if f["curses"] and spree < .3 and heat < .35 and laugh < .4 and not f["karma"] and f["argument"] < .5 and not f["fail"] and f["raised"] < .4 and f["contrast"] < .35:
             sub(12, "Ordinary, casual swearing")
         if repeats:
             sub(min(12, 4 * repeats), "Very similar to other moments nearby")
@@ -297,6 +299,10 @@ class Engine:
             sub(15, "Gunfire without speech")
         if self.has_text and not f["words"] and laugh < .5:
             sub(10, "Loud, but no words were recognised")
+        said = max(f["curses"], f["rage_words"], f["argument"], f["karma"], f["fail"], f["surprise"], f["excuse_after"], f["interruption"],
+                   f["hype"], f["trash_talk"], f["stretched"], f.get("repeat", 0), f.get("exclaim", 0))
+        if f["words"] and said < .5 and laugh < .5 and f["shouts"] < 4 and f["slam"] < .7 and not llm:
+            sub(7, "Loud, but the words sound ordinary")
         if f["text_conf"] is not None and f["text_conf"] < .45 and f["curses"] + f["fail"] + f["argument"] > 0:
             sub(8, "Uncertain transcription")
         if f["buildup"] < .1 and f["silence"] == 0 and f["karma"] == 0:
@@ -362,7 +368,7 @@ class Engine:
             r.append(f"Keeps repeating “{f['repeat_text']}”")
         if f["excuse_after"]:
             r.append("Makes an excuse after losing")
-        if f["retries"] > .3:
+        if f["retries"] > .6:
             r.append("Repeated attempts")
         if f["interruption"]:
             r.append("Interrupted by something off-stream")
@@ -413,6 +419,30 @@ class Engine:
             end = self.a.quiet_point(end, end - 1.5, min(T, end + 2))
         return self.fit(max(0.0, start), end, f)
 
+    def whole_words(self, start: float, end: float) -> tuple[float, float]:
+        """Move both cuts outwards to a pause between words, within a few seconds and the longest allowed length."""
+        w0 = [w for w in self.words if start - 6 < w["e"] and w["s"] < start]
+        if w0 and w0[-1]["e"] > start + 0.05:
+            s = w0[-1]["s"]
+            for a, b in zip(reversed(w0[:-1]), reversed(w0)):
+                if b["s"] - a["e"] > 0.25 or b["seg"] != a["seg"]:
+                    s = b["s"]
+                    break
+            if end - s <= self.s.max_clip:
+                before = max((w["e"] for w in w0 if w["s"] < s), default=0.0)
+                start = max(0.0, min(s, max(before, s - 0.15)))
+        w1 = [w for w in self.words if w["e"] > end and w["s"] < end + 6]
+        if w1 and w1[0]["s"] < end - 0.05:
+            e = w1[0]["e"]
+            for a, b in zip(w1, w1[1:]):
+                if b["s"] - a["e"] > 0.25 or b["seg"] != a["seg"]:
+                    e = a["e"]
+                    break
+            if e - start <= self.s.max_clip:
+                after = min((w["s"] for w in w1 if w["e"] > e), default=self.a.seconds)
+                end = min(self.a.seconds, max(e, min(after, e + 0.15)))
+        return round(start, 2), round(end, 2)
+
     def fit(self, start: float, end: float, f: dict) -> tuple[float, float]:
         T, lo, hi = self.a.seconds, min(self.s.min_clip, self.s.max_clip), self.s.max_clip
         if end - start > hi:
@@ -460,17 +490,19 @@ class Engine:
                     break
             if not merged:
                 kept.append(c)
-        # Trim leftovers that still share footage, giving the overlap to the better clip.
+        # Neighbours may share footage: a clip without its setup or aftermath is worth less than a few repeated seconds.
         kept.sort(key=lambda c: c["start"])
+        lead, tail = min(12.0, self.s.pre_seconds), min(10.0, self.s.post_seconds)
         for x, y in zip(kept, kept[1:]):
             if y["start"] < x["end"]:
-                mid = min(max(y["start"], x["features"]["end"] + 2), y["features"]["start"] - 1)
-                if x["score"] >= y["score"]:
-                    y["start"] = round(min(x["end"], y["features"]["start"] - 1), 2)
-                    x["end"] = min(x["end"], y["start"]) if y["start"] - x["start"] >= self.s.min_clip else x["end"]
-                elif mid - x["start"] >= self.s.min_clip:
-                    x["end"] = round(mid, 2)
-                    y["start"] = max(y["start"], x["end"])
+                xe = max(x["features"]["end"] + tail, min(x["end"], y["features"]["start"] - 1))
+                ys = min(y["features"]["start"] - lead, max(y["start"], x["features"]["end"] + 1))
+                if xe - x["start"] >= self.s.min_clip:
+                    x["end"] = min(x["end"], xe)
+                if y["end"] - ys >= self.s.min_clip:
+                    y["start"] = max(y["start"], ys)
+        for c in kept:
+            c["start"], c["end"] = self.whole_words(c["start"], c["end"])
         # The same moment replayed later (for example the streamer rewatching a clip) has the same words.
         final: list[dict] = []
         for c in sorted(kept, key=lambda c: -c["score"]):

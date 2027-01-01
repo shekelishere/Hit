@@ -87,7 +87,9 @@ def test_no_overlap_and_no_duplicates():
         segs += [seg(40 + 30 * i, 43 + 30 * i, "כוס אמק איך הוא הרג אותי"), *filler(45 + 30 * i, 66 + 30 * i)]
     c = sorted(clips(engine(np.concatenate(v), segs)), key=lambda c: c["start"])
     assert c
-    assert all(x["end"] <= y["start"] + .01 for x, y in zip(c, c[1:]))
+    # Neighbours may repeat the seconds between them so both keep their context, but never mostly the same footage.
+    for x, y in zip(c, c[1:]):
+        assert x["end"] - y["start"] < 0.6 * min(x["end"] - x["start"], y["end"] - y["start"])
 
 
 def test_chat_spike(scene):
@@ -135,3 +137,35 @@ def test_repeating_yourself_counts_even_when_quiet():
     e = Engine(a, segs, None, Settings(), Lexicon.load(DEFAULT))
     c = e.finish(e.candidates())
     assert c and c[0]["start"] < 30 < c[0]["end"] and any("הוא יושב כאן" in r for r in c[0]["reasons"])
+
+
+def test_neighbouring_clips_keep_their_setup_and_whole_words():
+    from clipfarm.audio import Analysis, extract
+    rng = np.random.default_rng(0)
+    a = Analysis(extract([rng.normal(0, 1e-3, 16000 * 200).astype(np.float32)]))
+    segs = []
+    for t in range(0, 196, 4):
+        ws = [{"w": f"מילה{k}", "s": t + k * .5, "e": t + k * .5 + .45} for k in range(7)]
+        segs.append({"start": ws[0]["s"], "end": ws[-1]["e"], "text": " ".join(w["w"] for w in ws), "prob": .9, "words": ws})
+    for t in (60, 92):
+        segs[t // 4]["text"] = "כוס אמק בן זונה יא זין חרא"
+        segs[t // 4]["words"] = [{"w": w, "s": t + k * .5, "e": t + k * .5 + .45} for k, w in enumerate(segs[t // 4]["text"].split())]
+    e = Engine(a, segs, None, Settings(), Lexicon.load(DEFAULT))
+    for c in e.finish(e.candidates()):
+        f = c["features"]
+        assert f["start"] - c["start"] >= 11.5 and c["end"] - f["end"] >= 9.5
+        for w in e.words:
+            assert not w["s"] + .06 < c["start"] < w["e"] - .06 and not w["s"] + .06 < c["end"] < w["e"] - .06
+
+
+def test_a_loud_ordinary_callout_ranks_below_the_same_shout_with_an_insult(scene):
+    plain = clips(engine(scene, [*filler(0, 58), seg(61, 64.5, "יש אחד בצד השמאלי ליד הבית")]))
+    angry = clips(engine(scene, [*filler(0, 58), seg(61, 64.5, "יא בן זונה אחד בצד השמאלי")]))
+    assert any("ordinary" in a["text"] for a in plain[0]["adjustments"])
+    assert angry[0]["score"] > plain[0]["score"] + 15
+
+
+def test_a_calm_run_of_strong_curses_is_worth_a_look():
+    talk = [seg(40, 43, "מה יותר טוב שרמוטה או בן זונה"), seg(43.5, 47, "שרמוטה נשמע יותר טוב מבן זונה")]
+    c = clips(engine(voice(80, seed=1), [*filler(0, 38), *talk, *filler(50, 75)]))
+    assert c and max(x["score"] for x in c) >= 50

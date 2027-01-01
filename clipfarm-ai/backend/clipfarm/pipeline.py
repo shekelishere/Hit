@@ -146,6 +146,7 @@ class Run:
         self.src = Source.load(self.db, rid)
         self.rec = self.db.one("SELECT * FROM recordings WHERE id=?", rid)
         self.meter = Meter(self.app.system)
+        self.fresh = False      # did this run analyse or transcribe anything new?
 
     def step(self, stage: str, frac: float = 0, msg: str = "") -> None:
         if self.pipe.cancel.is_set():
@@ -192,7 +193,9 @@ class Run:
         self.language(eng, cands, segs)
         self.step("clips", 0)
         self.save(eng, eng.finish(cands))
-        self.stage_done(clips=time.time(), text=has_text, perf=self.meter.result(self.src.duration))
+        perf = self.meter.result(self.src.duration)
+        # A repeat that reuses the saved transcript says nothing about how fast this PC is.
+        self.stage_done(clips=time.time(), text=has_text, **({"perf": perf} if self.fresh else {}))
 
     # -- stages -------------------------------------------------------------------------------------
     def audio(self) -> audio.Analysis:
@@ -212,6 +215,7 @@ class Run:
                 except Exception:
                     f.unlink()
             if x is None:
+                self.fresh = True
                 x = audio.extract(self._watched(pcm_chunks(p.path, tr)), lambda t, d=done: self.step("audio", (d + t) / self.src.duration))
                 audio.save(f, x)
                 x = audio.load(f)
@@ -293,6 +297,7 @@ class Run:
                 got = json.loads(f.read_text("utf-8"))
             else:
                 self.breathe("transcript", need_ram=True)
+                self.fresh = True
                 wav = self.work / "asr_input.wav"
                 write_wav(wav, read_pcm(self.src, s, e - s, self.work, self.track))
 
