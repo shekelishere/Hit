@@ -1,0 +1,21 @@
+{
+  "id": "/",
+  "name": "TownTales AI",
+  "short_name": "TownTales",
+  "description": "Makes In This Town horror shorts on your own PC.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#1a1f2c",
+  "theme_color": "#1a1f2c",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "New story", "url": "/create" },
+    { "name": "Queue", "url": "/queue" }
+  ]
+}

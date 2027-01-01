@@ -1,0 +1,45 @@
+# Installs TownTales AI on a clean Windows machine with its own Install.bat,
+# starts it with Start.bat and makes a real video on the processor.
+name: TownTales on Windows
+on:
+  push:
+    paths: ['TownTalesAI/**', '.github/workflows/towntales-windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: towntales-windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    env:
+      TOWNTALES_UNATTENDED: '1'
+    defaults:
+      run:
+        shell: cmd
+        working-directory: TownTalesAI
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install.bat
+        run: call Install.bat --story-model qwen3-4b
+      - name: Unit and API tests
+        run: |
+          tools\uv.exe pip install --python .venv\Scripts\python.exe pytest
+          .venv\Scripts\python.exe -m pytest -q tests
+      - name: Start.bat and one real video
+        run: |
+          start "app" /b cmd /c "Start.bat --no-browser > app.log 2>&1"
+          .venv\Scripts\python.exe -u tests\e2e.py --out e2e.mp4 --minutes 140 --text "In this town, nobody answers the door after nine. Every night at 9:04, somebody knocks three times. It is never loud. Mr. Hale opened his door in March, and by morning his house was for sale. Nobody asked where he went. Last week I forgot my keys and got home late. So I knocked. Every light on the street went out. I have been knocking ever since."
+      - name: Logs
+        if: always()
+        run: |
+          type app.log
+          type data\logs\*.log
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: towntales-windows-video
+          path: TownTalesAI/e2e.mp4
+          if-no-files-found: ignore
