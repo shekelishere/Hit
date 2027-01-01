@@ -13,14 +13,15 @@ from rapidfuzz import fuzz
 from .audio import Analysis
 from .chat import ChatSignal
 from .config import Settings
-from .lexicon import Lexicon, words as split_words
+from .lexicon import Lexicon, norm, words as split_words
 
 CATEGORIES = ["rage", "funny", "karma", "arguments", "fails", "unexpected", "gameplay"]
 CUE = {  # how strongly each cue suggests that something is happening
     "scream": .85, "raised_voice": .4, "repeated_shouting": .5, "volume_jump": .3, "pitch_jump": .15, "voice_crack": .15,
     "laughter": .45, "desk_slam": .3, "keyboard_smash": .3, "mic_distortion": .3, "escalation": .3,
     "profanity": .6, "rage": .6, "fail": .35, "argument": .35, "laugh": .4, "surprise": .15, "interruption": .3, "hype": .35,
-    "prediction": .08, "trash_talk": .12, "excuse": .15, "sarcasm": .05, "chat_ref": .03, "retry": .04, "chat": .6}
+    "prediction": .08, "trash_talk": .12, "excuse": .15, "sarcasm": .05, "chat_ref": .03, "retry": .04, "chat": .6,
+    "repeat": .35, "exclaim": .25}
 TITLES = {
     "rage": "התפוצצות זעם", "funny": "רגע קורע מצחוק", "karma": "קארמה מיידית", "arguments": "ויכוח שיצא משליטה",
     "fails": "פייל כואב", "unexpected": "אף אחד לא ציפה לזה", "gameplay": "מהלך מטורף"}
@@ -59,10 +60,31 @@ class Engine:
             trust = float(np.clip((w0["p"] - 0.25) / 0.45, 0.2, 1))
             self.hits.append({**h, "t": w0["s"], "end": w1["e"], "seg": w0["seg"], "trust": trust * h["conf"]})
         self.rate = self._speech_rate()
+        self.repeats = self._repeats()
+        # The recogniser writes "!" when a sentence sounds emphatic, which survives a badly mixed microphone.
+        self.exclaims = [(x["start"], x["end"], x["text"].count("!")) for x in segs if "!" in x["text"] and (x.get("prob") or .6) > .5]
 
     def _speech_rate(self) -> float:
         r = [len(split_words(x["text"])) / max(0.5, x["end"] - x["start"]) for x in self.segs if x["end"] - x["start"] > 1]
         return float(np.median(r)) if r else 2.5
+
+    def _repeats(self) -> list[dict]:
+        """The same word or phrase again and again in one breath: “he sits here, he sits here, he sits here”."""
+        ns, out, i = [norm(w["w"]) for w in self.words], [], 0
+        while i < len(ns):
+            best = (0, 1)
+            for size in range(1, 6):
+                k = 1
+                while ns[i + k * size: i + (k + 1) * size] == ns[i:i + size]:
+                    k += 1
+                if k >= (4 if size == 1 else 3) and k * size > best[0] * best[1]:
+                    best = (k, size)
+            k, size = best
+            if k and self.words[i]["p"] > .5:
+                j = i + k * size - 1
+                out.append({"t": self.words[i]["s"], "end": self.words[j]["e"], "count": k, "text": " ".join(w["w"] for w in self.words[i:i + size])})
+            i += max(1, k * size)
+        return [r for r in out if r["end"] - r["t"] < 4 * r["count"]]
 
     # -- candidates ------------------------------------------------------------------------
     def cues(self) -> list[tuple[float, float, float, str]]:
@@ -73,6 +95,8 @@ class Engine:
                 out.append((e["start"], e["end"], w * (0.5 + 0.5 * e["strength"]) * (0.5 + 0.5 * e["confidence"]), e["type"]))
         for h in self.hits:
             out.append((h["t"], h["end"], CUE.get(h["group"], .1) * min(1, h["severity"] / 4) * h["trust"], h["group"]))
+        out += [(r["t"], r["end"], CUE["repeat"] * min(1, r["count"] / 6), "repeat") for r in self.repeats]
+        out += [(s, e, CUE["exclaim"] * min(1, n / 2), "exclaim") for s, e, n in self.exclaims]
         if self.chat:
             out += [(t, t + 3, CUE["chat"] * sc / 100, "chat") for t, sc in self.chat.spikes()]
         return out
@@ -146,6 +170,10 @@ class Engine:
         f["stretched"] = min(1.0, sum(h["stretched"] for h in hs) / 2)
         for g in ("fail", "argument", "excuse", "surprise", "interruption", "hype", "sarcasm", "chat_ref", "trash_talk", "retry"):
             f[g] = min(1.0, sum(h["severity"] * h["trust"] for h in grp(g)) / 4)
+        rep = [r for r in self.repeats if r["end"] > lo and r["t"] < e + 2]
+        f["repeat"] = min(1.0, max([r["count"] for r in rep] or [0]) / 6)
+        f["repeat_text"] = max(rep, key=lambda r: r["count"])["text"] if rep else None
+        f["exclaim"] = min(1.0, sum(n for x, y, n in self.exclaims if y > s - 1 and x < e + 1) / 3)
         # The few seconds before the reaction decide how sudden it was.
         r0 = min([x["start"] for x in ev if x["type"] in ("scream", "raised_voice", "volume_jump")] or [s])
         before = a.top(a.intensity, max(0, r0 - 14), max(0.5, r0 - 0.7), 85)
@@ -208,13 +236,15 @@ class Engine:
         comp: dict[str, float | None] = {}
         comp["emotion"] = c(100 * max(
             max(0.62 * scream, 0.3 * f["raised"]) + 0.25 * f["intensity"] + 0.12 * f["raised"] + 0.10 * min(1, f["shouts"] / 4) + 0.08 * f["crack"] + 0.10 * max(f["slam"], f["distortion"])
-            + 0.08 * f["escalation"] + 0.08 * f["stretched"] + 0.05 * f["talk_rate"] + 0.12 * rage,
+            + 0.08 * f["escalation"] + 0.08 * f["stretched"] + 0.05 * f["talk_rate"] + 0.12 * rage
+            + 0.10 * f.get("repeat", 0) + 0.10 * f.get("exclaim", 0),
             0.85 * laugh + 0.1 * f["intensity"]))
         heat = max(scream, f["intensity"], 0.6 * rage, 0.6 * f["raised"])
         comp["profanity"] = c(100 * (1 - np.exp(-f["curse_weight"] / 5.5)) * (0.4 + 0.6 * min(1, heat * 1.4))) if self.has_text else None
         llm = f.get("llm")
         humor = 60 * laugh + 50 * f["karma"] + 28 * f["excuse_after"] + 30 * f["argument"] + 14 * f["sarcasm"] + 18 * f["retries"] + 12 * f["fail"] \
-            + 15 * float(f["chat_ref"] > 0 and (heat > .4 or laugh > .4)) + 10 * f["trash_talk"] + 14 * f["buildup"] + 12 * f["interruption"] + 12 * f["stretched"]
+            + 15 * float(f["chat_ref"] > 0 and (heat > .4 or laugh > .4)) + 10 * f["trash_talk"] + 14 * f["buildup"] + 12 * f["interruption"] + 12 * f["stretched"] \
+            + 16 * f.get("repeat", 0) + 8 * f.get("exclaim", 0)
         if llm:
             humor = 0.5 * humor + 0.5 * llm["funny"] * 10
         comp["humor"] = c(humor) if self.has_text or laugh > 0 else None
@@ -328,6 +358,8 @@ class Engine:
             r.append("Heard: " + ", ".join(f"“{x}”" for x in f["found"][:4]))
         if laugh > .35:
             r.append("Laughter" + (" in the audio and transcript" if f["laugh_audio"] and f["laugh_text"] else " in the transcript" if f["laugh_text"] else " in the audio (possible)"))
+        if f.get("repeat", 0) >= .5:
+            r.append(f"Keeps repeating “{f['repeat_text']}”")
         if f["excuse_after"]:
             r.append("Makes an excuse after losing")
         if f["retries"] > .3:

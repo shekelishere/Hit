@@ -6,7 +6,7 @@ from clipfarm import audio
 from clipfarm.chat import ChatSignal, parse_log
 from clipfarm.config import Settings
 from clipfarm.engine import Engine, tier
-from clipfarm.lexicon import Lexicon
+from clipfarm.lexicon import DEFAULT, Lexicon
 
 
 def seg(s, e, t, p=.9):
@@ -123,3 +123,15 @@ def test_raised_voice_after_a_brag_is_not_casual_swearing():
     a, b = e.score(base), e.score(casual)
     assert not any("casual" in n["text"] for n in a["adjustments"]) and any("casual" in n["text"] for n in b["adjustments"])
     assert a["score"] >= 55 > b["score"]
+
+
+def test_repeating_yourself_counts_even_when_quiet():
+    """Quiet microphone mix: nothing is loud, but the words show the meltdown."""
+    from clipfarm.audio import Analysis, extract
+    rng = np.random.default_rng(0)
+    a = Analysis(extract([rng.normal(0, 1e-3, 16000 * 60).astype(np.float32)]))
+    text = "הוא יושב כאן הוא יושב כאן הוא יושב כאן הוא יושב כאן הוא יושב כאן הוא יושב כאן! איך!"
+    segs = [{"start": 30.0, "end": 36.0, "text": text, "prob": .9, "words": []}]
+    e = Engine(a, segs, None, Settings(), Lexicon.load(DEFAULT))
+    c = e.finish(e.candidates())
+    assert c and c[0]["start"] < 30 < c[0]["end"] and any("הוא יושב כאן" in r for r in c[0]["reasons"])

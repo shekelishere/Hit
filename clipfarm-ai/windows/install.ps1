@@ -96,10 +96,8 @@ try {
     if ($LASTEXITCODE) { throw 'Something is still missing. See the list above.' }
     try {
         $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'ClipFarm AI.lnk'
-        $k = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
-        $k.TargetPath = Join-Path $Root 'Start ClipFarm.bat'; $k.WorkingDirectory = $Root
-        $k.IconLocation = Join-Path $PSScriptRoot 'clipfarm.ico'; $k.Description = 'Find the best moments in a stream'
-        $k.Save()
+        Import-ShellLink
+        [ClipFarm.Link]::Write($lnk, (Join-Path $Root 'Start ClipFarm.bat'), $Root, (Join-Path $PSScriptRoot 'clipfarm.ico'), 'Find the best moments in a stream')
         Say "`nA ClipFarm AI shortcut is on the desktop."
     }
     catch { Say "`nThe desktop shortcut could not be made ($($_.Exception.Message)). Start ClipFarm.bat works without it." Yellow }

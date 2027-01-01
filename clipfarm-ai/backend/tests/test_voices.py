@@ -68,9 +68,17 @@ def test_units_split_at_pauses():
     assert voices.units_from_words(segs) == [(0, 2), (3, 4)]
 
 
-def test_real_stream_wording():
+def test_insults_and_near_misses():
     lex = Lexicon.load(DEFAULT)
     hit = lambda s: {(h["group"]) for h in lex.find(words(s)) if h["severity"] >= 1}
-    assert "profanity" in hit("באמת אתה אוטיסט מטומטם")
-    assert "argument" in hit("איך בן אדם יכול להיות כזה גרוע במשחק")
+    assert "profanity" in hit("תגיד אתה מפגר או מה")
+    assert "argument" in hit("איך אפשר להיות כזה גרוע בזה")
     assert not hit("אני לא רוצה את המשק")      # close to "אתה משקר" in letters only
+
+
+def test_lookalike_words_are_left_alone():
+    lex = Lexicon.load(DEFAULT)
+    groups = lambda s: {h["group"] for h in lex.find(words(s)) if h["severity"] >= 1}
+    assert "fail" in groups("אוי מתתי") and "fail" not in groups("מתי זה מתחיל")
+    assert "argument" in groups("מה אתה רוצה") and not groups("מה שאתה רוצה") and not groups("אם אתה רוצה")
+    assert "profanity" in groups("אמק סגי") and not groups("תמיד הוא פה")

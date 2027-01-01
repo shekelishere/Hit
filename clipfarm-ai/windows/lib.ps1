@@ -44,3 +44,53 @@ function Get-RemoteHash($ListUrl, $Name) {
     if (-not $line) { throw "The checksum list at $ListUrl does not mention $Name" }
     ($line -split '\s+')[0]
 }
+
+# WScript.Shell stores paths in the system code page and fails on a Hebrew folder name when Windows is set to
+# another language, so the shortcut is written and read through the Unicode interface.
+function Import-ShellLink {
+    if ('ClipFarm.Link' -as [type]) { return }
+    Add-Type -TypeDefinition @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+namespace ClipFarm {
+    [ComImport, Guid("00021401-0000-0000-C000-000000000046")] class ShellLink { }
+    [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellLinkW {
+        void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder f, int n, IntPtr fd, uint flags);
+        void GetIDList(out IntPtr p);
+        void SetIDList(IntPtr p);
+        void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder s, int n);
+        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string s);
+        void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder s, int n);
+        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string s);
+        void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder s, int n);
+        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string s);
+        void GetHotkey(out short k);
+        void SetHotkey(short k);
+        void GetShowCmd(out int c);
+        void SetShowCmd(int c);
+        void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder s, int n, out int i);
+        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string s, int i);
+        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string s, uint r);
+        void Resolve(IntPtr w, uint flags);
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string s);
+    }
+    public static class Link {
+        public static void Write(string file, string target, string folder, string icon, string text) {
+            var l = (IShellLinkW)new ShellLink();
+            l.SetPath(target); l.SetWorkingDirectory(folder); l.SetIconLocation(icon, 0); l.SetDescription(text);
+            ((IPersistFile)l).Save(file, true);
+        }
+        public static string Target(string file) {
+            var l = (IShellLinkW)new ShellLink();
+            ((IPersistFile)l).Load(file, 0);
+            var s = new StringBuilder(1024);
+            l.GetPath(s, s.Capacity, IntPtr.Zero, 4);
+            return s.ToString();
+        }
+    }
+}
+'@
+}

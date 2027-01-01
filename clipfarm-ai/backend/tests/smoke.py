@@ -44,8 +44,10 @@ def speech():
 
 def check_shortcut():
     """The installer's desktop shortcut must lead to this copy, even under a Hebrew folder name."""
-    ps = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'ClipFarm AI.lnk')).TargetPath"
-    got = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True).stdout.decode("utf-8", "replace").strip()
+    lib = str(app / "windows" / "lib.ps1").replace("'", "''")
+    ps = ("[Console]::OutputEncoding=[Text.Encoding]::UTF8; . '" + lib + "'; Import-ShellLink; "
+          "[ClipFarm.Link]::Target((Join-Path ([Environment]::GetFolderPath('Desktop')) 'ClipFarm AI.lnk'))")
+    got = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps], capture_output=True).stdout.decode("utf-8", "replace").strip()
     print("shortcut ->", got)
     assert got and Path(got).resolve() == (app / "Start ClipFarm.bat").resolve(), "the desktop shortcut is wrong"
 

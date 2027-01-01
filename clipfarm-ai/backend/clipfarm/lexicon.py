@@ -99,13 +99,14 @@ class Lexicon:
                     f = self._fuzzy(s)
                     other = self.parts.get(f[0], []) if f else []
                     # Same number of words: each word must resemble its partner. "אדם יכול להיות" is not "לא יכול להיות".
-                    if f and not (size > 1 and len(other) == size and min(fuzz.ratio(x, y) for x, y in zip(ns[i:i + size], other)) < 50):
+                    if f and not (size > 1 and len(other) == size and min(fuzz.ratio(x, y) for x, y in zip(ns[i:i + size], other)) < 60):
                         found, conf = self.exact[f[0]], f[1] * 0.9
                 if not found:
                     continue
                 if size > 1 and len(s) < 5:
                     continue  # "ו או" is not "וואו"
-                ok = [(k, form) for k, form in found if size > 1 or s not in self.deny[k]]
+                raw = " ".join(tokens[i:i + size])
+                ok = [(k, form) for k, form in found if (size > 1 or s not in self.deny[k]) and raw not in self.entries[k].get("deny_exact", [])]
                 nxt = ns[i + size] if i + size < len(ns) else ""
                 ok = [(k, f) for k, f in ok if nxt not in {norm(w) for w in self.entries[k].get("deny_next", [])}]
                 if ok:
@@ -141,7 +142,7 @@ def validate(entries: list) -> list[dict]:
             raise ValueError(f"“{phrase}” needs a group from the list.")
         clean = {"phrase": phrase, "group": e["group"], "severity": min(5, max(1, int(e.get("severity", 2)))),
                  "variants": [str(v).strip() for v in e.get("variants", []) if words(str(v))]}
-        for k in ("deny", "deny_next", "ambiguous_forms"):
+        for k in ("deny", "deny_exact", "deny_next", "ambiguous_forms"):
             if e.get(k):
                 clean[k] = [str(v).strip() for v in e[k] if str(v).strip()]
         if e.get("ambiguous"):
