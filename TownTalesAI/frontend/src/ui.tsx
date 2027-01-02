@@ -18,7 +18,7 @@ const STAGES: [string, string][] = [['story', 'Story'], ['voice', 'Voice'], ['im
 
 /** A street at night: one lamp per stage, lit as the work really passes it. */
 export function Street({ job }: { job: Job }) {
-  const only = job.params.target === 'scene' ? ['images'] : job.params.target === 'story' ? ['story'] : job.params.target === 'images' ? ['story', 'voice', 'images'] : STAGES.map((s) => s[0])
+  const only = job.params.animated && (job.params.target ?? 'video') === 'video' ? ['story', 'voice', 'sound', 'video'] : job.params.target === 'scene' ? ['images'] : job.params.target === 'story' ? ['story'] : job.params.target === 'images' ? ['story', 'voice', 'images'] : STAGES.map((s) => s[0])
   const list = STAGES.filter(([k]) => only.includes(k))
   const at = list.findIndex(([k]) => k === job.stage)
   if (list.length < 2) return null

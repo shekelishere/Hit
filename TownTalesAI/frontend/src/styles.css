@@ -95,10 +95,14 @@ input.short { width: 110px !important; }
 .chips label { position: relative; cursor: pointer; } .chips input { position: absolute; inset: 0; opacity: 0; margin: 0; }
 .chips span { display: flex; align-items: center; min-height: 44px; padding: 3px 16px 0; border: 1px solid var(--line); border-radius: 22px; color: var(--mist); }
 .chips input:checked + span { border-color: var(--lamp); color: var(--chalk); background: #3b3327; } .chips input:focus-visible + span { outline: 3px solid var(--lamp); }
-.swatches { display: flex; gap: 8px; } .swatches label { position: relative; width: 44px; height: 44px; display: grid; place-items: center; cursor: pointer; }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; border: 0; padding: 0; margin: 0; min-width: 0; } .swatches legend { margin-bottom: 6px; padding: 0; } .swatches label { position: relative; width: 44px; height: 44px; display: grid; place-items: center; cursor: pointer; }
 .swatches input { position: absolute; inset: 0; opacity: 0; margin: 0; } .swatches i { width: 30px; height: 30px; border-radius: 50%; }
 .swatches input:checked + i { outline: 3px solid var(--chalk); outline-offset: 3px; } .swatches input:focus-visible + i { outline: 3px solid var(--lamp); outline-offset: 3px; }
 .caption-demo { background: #10131b; border-radius: 10px; padding: 18px; text-align: center; font: 400 1.9rem/1.2 'Anton', sans-serif; }
+.caption-demo.toy { background: #4f86c6; font: 900 2.2rem/1.2 'Nunito', sans-serif; -webkit-text-stroke: 7px #17120f; paint-order: stroke fill; }
+.stage-view, .stage-view > div { width: 100%; height: 100%; } .stage-view canvas { width: 100%; height: 100%; display: block; object-fit: cover; } .stage-view { position: relative; background: #10131b; } .stage-view p { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; margin: 0; text-align: center; color: var(--mist); }
+.actor { border: 0; border-top: 1px solid var(--line); padding: 14px 0 0; margin: 0; min-width: 0; } .actor legend { float: left; width: 100%; padding: 0 0 10px; font-weight: 700; } .actor .grid3 { clear: both; }
+.cast { display: grid; gap: 20px; } .add-person { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; } .add-person > :first-child { flex: 1 1 180px; }
 @font-face { font-family: 'Anton'; src: url('./anton.woff2') format('woff2'); font-display: swap; }
 
 /* shell */
@@ -207,3 +211,4 @@ input.code { font-size: 1.6rem !important; font-weight: 700; letter-spacing: .16
 }
 @media (min-width: 1380px) { .scene-editor { grid-template-columns: 168px minmax(0, 1fr); } .scene-pic { width: 100%; align-self: start; } .scene-more { grid-column: 1 / -1; } .scene-editor .grid3 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+@media (min-width: 900px) { .cast { grid-template-columns: 200px minmax(0, 1fr); } .cast .scene-pic { width: 100%; align-self: start; } }

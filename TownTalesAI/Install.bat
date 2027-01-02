@@ -19,7 +19,7 @@ if not defined FREE set "FREE=0"
 echo   Free disk space here: %FREE% GB
 if %FREE% LSS 4 (
   echo ERROR: At least 4 GB is needed before the AI models are even considered.
-  echo        Plan for about 20 GB in total.
+  echo        Plan for about 15 GB in total.
   goto :failed
 )
 
@@ -59,7 +59,7 @@ echo [3/4] Installing Python packages
 
 echo.
 echo [4/4] Downloading the AI engines and models
-echo       About 12 GB. If it stops, run Install.bat again and it continues.
+echo       About 7 GB. If it stops, run Install.bat again and it continues.
 ".venv\Scripts\python.exe" -m towntales.models install %* || goto :failed
 
 echo.

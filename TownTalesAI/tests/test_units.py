@@ -78,7 +78,7 @@ def test_score_rests_before_the_twist(mood):
 
 
 def doc():
-    d = pipeline.new_doc("x")
+    d = pipeline.new_doc("x", options={"image_style": "film"})
     d["bible"] = {"people": [{"id": "Hale", "look": "old man"}], "setting": "a street", "palette": "blue", "mood": "dread"}
     d["scenes"] = [{"id": "a" * 12, "text": "In this town.", "visual": "Hale waits", "people": ["Hale"], "camera": "push_in", "atmosphere": "fog", "sfx": "none", "seed": 1},
                    {"id": "b" * 12, "text": "He left.", "visual": "a door", "people": [], "camera": "orbit", "atmosphere": "fog", "sfx": "none", "seed": 2}]
@@ -186,7 +186,7 @@ def test_write_story_varies_the_twist(topic):
 def test_town_picture_only_guides_shots_that_show_the_town(tmp_path):
     from PIL import Image
     from towntales import images, pipeline
-    d = pipeline.new_doc()
+    d = pipeline.new_doc(options={"image_style": "roblox"})
     d["bible"] = {"people": [], "setting": "a street", "palette": "blue", "mood": "dread"}
     out, inn = ({"visual": "A door.", "people": [], "seed": 1, "shows_town": t} for t in (True, False))
     assert "reference image 1" in images.scene_prompt(out, d["bible"]) and "reference image" not in images.scene_prompt(inn, d["bible"])
@@ -201,10 +201,10 @@ def test_town_picture_only_guides_shots_that_show_the_town(tmp_path):
 
 def test_picture_style_changes_the_prompt_and_makes_pictures_stale():
     from towntales import images, pipeline
-    d = pipeline.new_doc()
+    d = pipeline.new_doc(options={"image_style": "roblox"})
     d["bible"] = {"people": [{"id": "Hale", "look": "old man"}], "setting": "a street", "palette": "blue", "mood": "dread"}
     scene = {"visual": "Hale waits.", "people": ["Hale"], "seed": 1, "shows_town": True}
-    assert d["options"]["image_style"] == "roblox" and "Roblox" in images.scene_prompt(scene, d["bible"], "roblox")
+    assert "Roblox" in images.scene_prompt(scene, d["bible"], "roblox")
     before = pipeline.image_hash(d, scene)
     d["options"]["image_style"] = "film"
     assert pipeline.image_hash(d, scene) != before and "35mm" in images.scene_prompt(scene, d["bible"], "film")
@@ -236,7 +236,7 @@ def test_short_stories_are_stretched_to_thirty_seconds(monkeypatch, spoken, low,
     from towntales import tts
     monkeypatch.setattr(tts, "synthesize", lambda text, *a: (np.zeros(int(spoken / 6 * tts.RATE), np.float32), [{"w": "x", "s": 0.0, "e": 0.3}]))
     db.init()
-    doc = pipeline.new_doc()
+    doc = pipeline.new_doc(options={"image_style": "film"})
     doc["scenes"] = [{"id": f"{n:012x}", "text": f"Line {n}."} for n in range(6)]
     pid = db.create_project(doc) if hasattr(db, "create_project") else db.new_project(doc)
     job = {"project_id": pid, "params": {}}
@@ -246,3 +246,80 @@ def test_short_stories_are_stretched_to_thirty_seconds(monkeypatch, spoken, low,
     assert low <= plan["seconds"] <= high
     ends = [s["end"] for s in plan["scenes"]]
     assert ends == sorted(ends) and ends[-1] == plan["seconds"]
+
+
+# --- the animated stage ---
+def staged(lines=(("Narrator", "In this town, stars land in the garden."), ("Ollie", "Mine is hot!"), ("Narrator", "I never told Nora.")), **shot):
+    from towntales import script
+    who = {"kind": "boy", "skin": "peach", "hair": "spiky", "hair_color": "brown", "top": "red", "pattern": "plain", "bottom": "trousers", "bottom_color": "navy", "extra": []}
+    d = pipeline.new_doc(options={"image_style": "stage"})
+    d["bible"] = {"people": [{"id": n, "kind": "boy", "avatar": script.avatar(who), "color": "#ffd95a", "seed": 0} for n in ("Me", "Ollie", "Nora")], "mood": "playful", "seed": 0, "turn": f"{2:012x}"}
+    base = {"place": "street", "time": "day", "weather": "none", "crowd": False, "party": False, "cast": [{"id": "Ollie", "action": "idle", "emotion": "happy", "hold": "none"}],
+            "feature": "none", "feature_text": "", "hold_text": "", "effect": "none", "label": ""}
+    d["scenes"] = [{"id": f"{n:012x}", "text": t, "visual": "", "people": ["Ollie"], "shows_town": False, "camera": "wide", "atmosphere": "clear", "sfx": "none", "seed": n,
+                    "shot": {**base, "speaker": w, **shot}} for n, (w, t) in enumerate(lines)]
+    return d
+
+
+def test_a_typed_script_keeps_its_speakers():
+    from towntales import script
+    got = script.parse("In this town, doors knock back.\nOllie: Who is it?\nNarrator: Nobody ever asks twice. They just run.")
+    assert [x["who"] for x in got] == ["Narrator", "Ollie", "Narrator"] and got[2]["text"].endswith("run.")
+    assert script.parse(script.as_text(got)) == got
+
+
+def test_direction_puts_speakers_on_screen_and_keeps_cutting():
+    from towntales import script
+    lines = [{"who": "Narrator", "text": "In this town, dogs can talk."}, {"who": "Nora", "text": "Mine sings."}, {"who": "Narrator", "text": "Ollie fell in the lake."}]
+    shot = {"place": "kitchen", "time": "day", "cast": [], "feature": "none", "camera": "close", "effect": "fireworks", "crowd": True, "sfx": "none", "label": "", "writing": ""}
+    out = script.direct(lines, [dict(shot) for _ in lines], {"people": [{"id": n} for n in ("Me", "Nora", "Ollie")], "season": "snow", "time": "day"}, 2)
+    assert out[1]["cast"][0]["id"] == "Nora" and out[1]["cast"][0]["action"] == "talk" and out[2]["cast"][0]["id"] == "Ollie"
+    cams = [s["camera"] for s in out]
+    assert cams[0] == "wide" and all(a != b for a, b in zip(cams, cams[1:]))
+    assert {s["weather"] for s in out} == {"snow"} and all(s["effect"] != "fireworks" for s in out)
+
+
+def test_characters_get_their_own_voices_and_long_scenes_get_a_second_angle():
+    d = staged()
+    assert pipeline.voice_of(d, d["scenes"][0])[0] == "storyteller" and pipeline.voice_of(d, d["scenes"][1])[0] == "cast_boy"
+    p = pipeline.Pipeline({"project_id": db.create_project(d), "params": {}}, lambda **k: None, lambda: False)
+    plan = {"scenes": [{"id": s["id"], "start": i * 5.0, "end": i * 5 + 5.0, "voice": i * 5.0} for i, s in enumerate(d["scenes"])], "words": [{"w": "a", "s": 2.4, "e": 2.6, "who": "Narrator"}], "seconds": 15.0}
+    shots = p.film_script(plan)["shots"]
+    assert len(shots) == 6 and shots[0]["end"] == shots[1]["start"] and shots[0]["camera"] != shots[1]["camera"] and shots[1]["t0"] == 0.0
+
+
+def test_only_the_edited_stage_scene_goes_stale():
+    d = staged()
+    before = [pipeline.image_hash(d, s) for s in d["scenes"]]
+    d["scenes"][1]["shot"] = {**d["scenes"][1]["shot"], "place": "lake"}
+    after = [pipeline.image_hash(d, s) for s in d["scenes"]]
+    assert [a == b for a, b in zip(before, after)] == [True, False, True]
+
+
+def test_stage_lists_match_the_renderer():
+    """Every choice the writer can make has to exist in the 3D stage."""
+    import re
+    from towntales import script
+    src = lambda f: (config.ROOT / "frontend" / "src" / "stage" / f).read_text(encoding="utf-8")  # noqa: E731
+    avatar, props, sets, film = src("avatar.ts"), src("props.ts"), src("sets.ts"), src("stage.ts")
+    for names, code in ((script.PLACES, sets), (script.PROPS[1:], props), (script.FEATURES, props), (script.ACTIONS[1:], avatar), (script.EMOTIONS, avatar), (script.EXTRAS, avatar), (script.HAIR[:-1], avatar), (script.CAMERAS, film), (script.EFFECTS, film)):
+        assert [n for n in names if not re.search(rf"\b{n}\b", code)] == []
+
+
+def test_every_effect_makes_a_sound():
+    from towntales import script, sound
+    for name in script.SOUNDS[1:]:
+        assert np.abs(sound.sfx(name, np.random.default_rng(1))[0]).max() > 0.1, name
+
+
+def test_playful_score_stops_at_the_turn():
+    from towntales import sound
+    y = np.abs(sound.playful(20, 9, 17, 3)).max(1)
+    sr = sound.SR
+    assert y[:9 * sr].max() > 0.2 and y[int(9.1 * sr):int(9.3 * sr)].max() < 0.35 * y[:9 * sr].max() and y[14 * sr:16 * sr].max() > 0.05
+
+
+def test_built_in_ideas_are_complete():
+    from towntales.tales import IDEAS, TALES
+    assert len({i["title"] for i in IDEAS}) == len(IDEAS) >= 18 and all(i["hook"].startswith("In this town,") and len(i) == 9 for i in IDEAS)
+    assert all(t["lines"][0].startswith("Narrator: In this town,") and len(t["beats"]) == 6 for t in TALES)

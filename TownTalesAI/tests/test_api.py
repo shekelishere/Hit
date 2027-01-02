@@ -26,7 +26,7 @@ def phone(pc):
 
 @pytest.fixture
 def installed(monkeypatch):
-    monkeypatch.setattr(models, "missing", lambda s: [])
+    monkeypatch.setattr(models, "missing", lambda s, stills=None: [])
     monkeypatch.setattr(engines, "find", lambda n: "x")
 
 

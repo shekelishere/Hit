@@ -22,6 +22,8 @@ FRAME = 600  # samples per duration unit
 
 # Blends of Kokoro's own voices, weighted toward the low, steady ones.
 VOICES = {
+    "auto": {"label": "Match the story", "mix": {"am_puck": 0.6, "af_sky": 0.25, "am_liam": 0.15}, "british": False},
+    "storyteller": {"label": "The Storyteller, young and warm", "mix": {"am_puck": 0.6, "af_sky": 0.25, "am_liam": 0.15}, "british": False},
     "onyx_deep": {"label": "The Caretaker, deep and slow", "mix": {"am_onyx": 0.75, "bm_george": 0.25}, "british": False},
     "onyx": {"label": "The Night Host, low radio voice", "mix": {"am_onyx": 1.0}, "british": False},
     "george": {"label": "The Archivist, British and dry", "mix": {"bm_george": 0.7, "bm_lewis": 0.3}, "british": True},
@@ -30,6 +32,18 @@ VOICES = {
     "nicole": {"label": "The Whisperer, hushed woman", "mix": {"af_nicole": 1.0}, "british": False},
     "emma": {"label": "The Widow, British woman", "mix": {"bf_emma": 1.0}, "british": True},
 }
+
+# What each kind of character sounds like: blend, speed, semitones.
+CAST = {
+    "boy": ({"am_puck": 0.3, "af_sky": 0.7}, 1.05, 3.0),
+    "girl": ({"af_sky": 0.6, "af_bella": 0.4}, 1.04, 3.5),
+    "man": ({"am_eric": 0.6, "am_michael": 0.4}, 1.02, -0.5),
+    "woman": ({"af_heart": 1.0}, 1.0, 0.0),
+    "old_man": ({"bm_george": 0.5, "bm_daniel": 0.5}, 0.88, -2.0),
+    "old_woman": ({"bf_emma": 0.5, "bf_isabella": 0.5}, 0.88, 0.5),
+    "creature": ({"am_onyx": 0.6, "bm_fable": 0.4}, 0.92, -3.0),
+}
+VOICES |= {f"cast_{k}": {"label": "", "mix": m, "british": "b" in {n[0] for n in m}} for k, (m, _, _) in CAST.items()}
 
 
 @lru_cache(maxsize=1)
@@ -59,7 +73,7 @@ def _g2p(british: bool):
     return en.G2P(trf=False, british=british, fallback=espeak.EspeakFallback(british=british))
 
 
-@lru_cache(maxsize=8)
+@lru_cache(maxsize=16)
 def _style(voice: str) -> np.ndarray:
     out = None
     for name, w in VOICES[voice]["mix"].items():

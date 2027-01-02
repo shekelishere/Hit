@@ -1,14 +1,14 @@
 # TownTales AI
 
-Makes "In This Town" horror shorts on your own PC: it writes the story, narrates it, draws the scenes, moves the camera, scores it and exports a 1080 x 1920, 30 fps MP4. You can run it from the PC or from your phone.
+Makes "In This Town" shorts on your own PC: animated 3D stories with blocky toy characters that run, hug, cry and dance. It writes the story, gives every character a voice, animates and scores it, and exports a 1080 x 1920, 30 fps MP4. You can run it from the PC or from your phone.
 
 Everything runs locally with open models. There is no account, no API key and no cloud service.
 
 ## Install
 
-You need 64-bit Windows 10 or 11, a graphics card with a current driver (built for a Radeon RX 6650 XT 8 GB), 16 GB of RAM and about 20 GB of free disk space.
+You need 64-bit Windows 10 or 11, a graphics card with a current driver (built for a Radeon RX 6650 XT 8 GB), 16 GB of RAM and about 15 GB of free disk space.
 
-1. Double-click **Install.bat**. It checks the disk first, then downloads about 12 GB. If it is interrupted, run it again and it continues.
+1. Double-click **Install.bat**. It checks the disk first, then downloads about 7 GB. If it is interrupted, run it again and it continues.
 2. Double-click **Start.bat**. The app opens at http://localhost:8787. Keep the black window open; closing it stops the app.
 
 Windows may say the file is from an unknown publisher. Choose More info, then Run anyway.
@@ -41,24 +41,30 @@ Notifications are the one thing that leaves your network: they are encrypted on 
 
 | Stage | What does it | Runs on |
 | --- | --- | --- |
-| Story | Qwen3.5 9B through llama.cpp. Each story gets one of twelve hand-written twist outlines and its own subject, people and clues, then is checked for its opening, length, last line and copied wording, and rewritten if it misses | Graphics card (Vulkan) |
-| Voice | Kokoro 82M. The model's own phoneme timings drive the captions | Processor |
-| Pictures | FLUX.2 klein 4B through stable-diffusion.cpp. Each person gets a portrait and the town an establishing shot, and the scenes that show them get those as reference pictures | Graphics card (Vulkan) |
-| Depth | Depth Anything V2 Small, for parallax and for fog that sits behind people | Processor |
-| Sound | Score and effects synthesised for each video, ducked under the voice, mastered to -14 LUFS | Processor |
-| Video | Camera moves, fog, rain, snow, dust, grain and word-by-word captions, encoded with the Radeon's H.264 encoder when it works, otherwise x264 | Both |
+| Story | Qwen3.5 9B through llama.cpp. The first stories start from built-in ideas, each used once; after that, or when you type an idea, it invents the twist too. The script is checked for its opening, length and last line, then every line gets a place, people, moves, feelings, a camera and a sound | Graphics card (Vulkan) |
+| Voice | Kokoro 82M. The narrator and each character sound different, and the model's own phoneme timings drive the captions | Processor |
+| Sound | A score that turns with the story, and effects that follow what is on screen, synthesised for each video and mastered to -14 LUFS | Processor |
+| Video | A 3D stage built with three.js, drawn frame by frame in a hidden Microsoft Edge window, which Windows already has. Every cut, move, face and caption word is animated. Encoded with the Radeon's H.264 encoder when it works, otherwise x264 | Both |
 
-Only changed parts are redone. Fix a word and one scene is narrated again; redraw one picture and the rest stay.
+Only changed parts are redone. Fix a word and one scene is narrated again; and the rest stay. Each scene plays live in the editor while you change it, on the phone too.
 
-The story and image models never share the graphics card: each is loaded for its stage and then released, which is how this fits in 8 GB.
+**Your own script.** Under My own story, write one line for each scene. Start a line with a name and a colon to let that character say it:
 
-Pictures are in a Roblox look by default: blocky avatars, printed faces, brick towns. Choose **Realistic film** under Picture style to change one video, or in Settings to change the default.
+```
+In this town, doors knock back.
+Ollie: Who is it?
+Nobody ever asks twice.
+```
+
+**Kind of story** is funny, then moving, or creepy. **Length** goes from 30 seconds to 2 minutes.
+
+**Still pictures instead.** Two older styles draw one picture for each scene with FLUX.2 klein 4B and add depth, fog and camera moves. Choose one under Picture style in Settings, then Download models; they need about 5 GB more.
 
 To use your own music, put an audio file in `data/music` and pick it under Look and sound.
 
 ## Licences
 
-The models are Apache-2.0 (FLUX.2 klein 4B, Qwen3, Qwen3.5, Kokoro, Depth Anything V2 Small) or MIT (spaCy English). The score and effects are generated, so there is nothing to clear. The caption font, Anton, and the interface font, Overpass, are under the SIL Open Font License. Roblox is a trademark of Roblox Corporation, which has no part in this app; the pictures only borrow the look, so do not present the videos as official. TikTok, YouTube and Instagram ask you to label realistic AI-made videos.
+The models are Apache-2.0 (Qwen3.5, Qwen3, Kokoro, and for still pictures FLUX.2 klein 4B and Depth Anything V2 Small) or MIT (spaCy English). The score and effects are generated, so there is nothing to clear. three.js is MIT. The fonts, Nunito, Anton and Overpass, are under the SIL Open Font License. Roblox is a trademark of Roblox Corporation, which has no part in this app; the characters are original blocky toys, so do not present the videos as official Roblox content.
 
 ## For developers
 

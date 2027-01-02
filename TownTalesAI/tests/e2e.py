@@ -34,6 +34,7 @@ def main() -> int:
     ap.add_argument("--seconds", type=int, default=32)
     ap.add_argument("--minutes", type=float, default=150)
     a = ap.parse_args()
+    a.text = a.text.replace(" / ", "\n")  # one line for each scene, which a Windows command line cannot hold
     for _ in range(60):
         try:
             call("/session")
@@ -69,9 +70,9 @@ def main() -> int:
     print(json.dumps({"title": p["title"], "info": info, "lufs": lufs, "stages": seen, "took": round(time.time() - t0)}, indent=1))
     print("\n".join(s["text"] for s in p["scenes"]))
     checks = {"size": (info["width"], info["height"]) == (1080, 1920), "fps": info["fps"] == 30, "h264": info["codec"] == "h264", "audio": info["has_audio"],
-              "length": 29.9 <= info["duration"] <= 60.5, "loudness": -17 < lufs < -12, "opening": p["scenes"][0]["text"].lower().startswith("in this town"),
+              "length": 29.9 <= info["duration"] <= (60.5 if a.seconds <= 60 else a.seconds * 1.25), "loudness": -17 < lufs < -12, "opening": p["scenes"][0]["text"].lower().startswith("in this town"),
               "pictures": all(s["image"] and not s["image_stale"] for s in p["scenes"]), "fresh": not p["video"]["stale"],
-              "stages": seen[-5:] == ["voice", "images", "depth", "sound", "video"] or len(seen) >= 4}
+              "stages": {"voice", "sound", "video"} <= set(seen), "voices": len({(s.get("shot") or {}).get("speaker") for s in p["scenes"]}) > 1 or ":" not in a.text}
     print(checks)
     return 0 if all(checks.values()) else 1
 

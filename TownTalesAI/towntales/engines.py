@@ -86,15 +86,21 @@ def install(name: str, progress: Callable[[str, int, int], None] | None = None) 
         raise DownloadError(f"The {spec['label']} archive did not contain {spec['exe']}.")
 
 
+def needed(stills: bool | None = None) -> list[str]:
+    """The picture engine is only for the still-picture styles."""
+    from .models import wants_stills
+    return ["sd", "llama"] if (wants_stills() if stills is None else stills) else ["llama"]
+
+
 def install_all(progress=None) -> None:
-    for name in ENGINES:
+    for name in needed():
         install(name, progress)
 
 
 @lru_cache(maxsize=1)
 def gpu_devices() -> list[str]:
-    """Names of the devices the image engine can use, as it reports them."""
-    exe = find("sd")
+    """Names of the devices the engines can use, as they report them."""
+    exe = find("sd") or find("llama")
     if not exe:
         return []
     try:
@@ -102,7 +108,7 @@ def gpu_devices() -> list[str]:
                            encoding="utf-8", errors="replace", cwd=exe.parent, **config.popen_flags())
     except (OSError, subprocess.TimeoutExpired):
         return []
-    return [l.strip() for l in r.stdout.splitlines() if l.strip() and not l.startswith("[")]
+    return [l.strip() for l in r.stdout.splitlines() if l.strip() and not l.startswith("[") and not l.startswith("Available")]
 
 
 def has_gpu() -> bool:

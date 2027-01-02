@@ -1,24 +1,34 @@
 export type Job = {
-  id: string; project_id: string | null; type: 'generate' | 'models'; params: { target?: string; scene_id?: string }
+  id: string; project_id: string | null; type: 'generate' | 'models'; params: { target?: string; animated?: boolean; scene_id?: string }
   status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'; stage: string; progress: number; message: string
   error: string | null; created: number; started: number | null; finished: number | null; updated: number; title?: string | null
 }
 export type VideoInfo = { duration: number; bytes: number; version: number; stale: boolean; width: number; height: number; fps: number }
+export type Avatar = {
+  skin: string; hair: string; hair_color: string; top: string; pattern: string; pattern_color: string
+  bottom: string; bottom_color: string; extra: string[]; build: string
+}
+export type Act = { id: string; action: string; emotion: string; hold: string }
+/** What the animated stage shows for one scene. */
+export type Shot = {
+  speaker: string; place: string; time: string; weather: string; crowd: boolean; party: boolean; cast: Act[]
+  feature: string; feature_text: string; hold_text: string; effect: string; label: string
+}
 export type Scene = {
   id: string; text: string; visual: string; people: string[]; shows_town?: boolean; camera: string; atmosphere: string; sfx: string; seed: number
-  image?: number | null; image_stale?: boolean; start?: number | null; end?: number | null
+  shot?: Shot | null; image?: number | null; image_stale?: boolean; start?: number | null; end?: number | null
 }
-export type Person = { id: string; look: string; seed: number }
-export type Bible = { people: Person[]; setting: string; palette: string; mood: string; seed: number }
+export type Person = { id: string; look: string; seed: number; kind?: string | null; avatar?: Avatar | null; color?: string | null }
+export type Bible = { people: Person[]; setting: string; palette: string; mood: string; seed: number; turn?: string | null }
 export type Options = {
-  voice: string; voice_speed: number; voice_pitch: number; target_seconds: number; image_quality: string; image_style?: string
+  voice: string; voice_speed: number; voice_pitch: number; target_seconds: number; image_quality: string; image_style?: string; tone?: string
   music_mood: string; music_file?: string | null; music_volume: number; sfx_volume: number
   subtitles: boolean; subtitle_color: string; subtitle_size: number; subtitle_position: number
   fog: number; grain: number; motion: number; encoder: string; video_quality: string
 }
 export type Project = {
   id: string; rev: number; title: string; topic: string; premise: string; created: number; updated: number
-  bible: Bible | null; scenes: Scene[]; options: Options; job: Job | null; video: VideoInfo | null
+  seed: number; bible: Bible | null; scenes: Scene[]; options: Options; job: Job | null; video: VideoInfo | null
   seconds?: number | null; words: number; estimate: number | null
 }
 export type ProjectCard = Pick<Project, 'id' | 'title' | 'topic' | 'premise' | 'created' | 'updated' | 'job' | 'video' | 'seconds' | 'words'> & {
@@ -28,8 +38,10 @@ export type Settings = {
   values: Options & { story_model: string; review_story: boolean }
   voices: { id: string; label: string }[]; music_files: string[]
   story_models: { id: string; label: string; ready: boolean }[]
-  choices: { cameras: string[]; atmospheres: string[]; sfx: string[]; moods: string[] }
+  choices: { cameras: string[]; atmospheres: string[]; sfx: string[]; moods: string[]; stage: StageLists }
 }
+export type StageLists = Record<'places' | 'times' | 'weather' | 'actions' | 'emotions' | 'props' | 'features' | 'cameras' | 'effects' | 'sounds' | 'kinds' | 'hair' | 'patterns' | 'bottoms' | 'extras', string[]>
+  & Record<'colors' | 'hair_colors' | 'skins', Record<string, string>>
 export type Tailscale = { state: 'missing' | 'stopped' | 'no_https' | 'off' | 'on'; url: string | null; approve_url?: string | null; detail?: string }
 export type System = {
   free: number; needed: number; models: { label: string; ready: boolean; size: number; license: string }[]

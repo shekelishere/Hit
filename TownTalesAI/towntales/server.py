@@ -21,7 +21,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import __version__, auth, config, db, engines, images, models, pipeline, push, sound, story, tailscale, tts
+from . import __version__, auth, config, db, engines, images, models, pipeline, push, script, sound, stage, story, tailscale, tts
 
 User = Annotated[dict, Depends(auth.require_user)]
 Local = Annotated[dict, Depends(auth.require_local)]
@@ -163,7 +163,7 @@ def device_delete(did: str, _: Local):
 
 
 # --- projects ---
-Seconds = Annotated[int, Field(ge=30, le=60)]
+Seconds = Annotated[int, Field(ge=30, le=120)]
 
 
 class Options(BaseModel):
@@ -173,8 +173,9 @@ class Options(BaseModel):
     voice_pitch: float | None = Field(None, ge=-4, le=2)
     target_seconds: Seconds | None = None
     image_quality: Literal["draft", "standard", "high"] | None = None
-    image_style: Literal[tuple(images.STYLES)] | None = None
-    music_mood: Literal["auto", "dread", "sorrow", "ritual", "static"] | None = None
+    image_style: Literal[("stage", *images.STYLES)] | None = None
+    tone: Literal[tuple(script.TONES)] | None = None
+    music_mood: Literal["auto", "playful", "dread", "sorrow", "ritual", "static"] | None = None
     music_file: str | None = Field(None, max_length=200)
     music_volume: float | None = Field(None, ge=0, le=1)
     sfx_volume: float | None = Field(None, ge=0, le=1)
@@ -211,17 +212,63 @@ class Batch(BaseModel):
     options: Options = Options()
 
 
+Hex = Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")]
+
+
+class Avatar(BaseModel):
+    model_config = {"extra": "forbid"}
+    skin: Hex
+    hair: Literal[tuple(script.HAIR)]
+    hair_color: Hex
+    top: Hex
+    pattern: Literal[tuple(script.PATTERNS)]
+    pattern_color: Hex
+    bottom: Literal[tuple(script.BOTTOMS)]
+    bottom_color: Hex
+    extra: list[Literal[(*script.EXTRAS, "lashes")]] = Field(max_length=6)
+    build: Literal[("child", "teen", "adult", "tall", "round", "old")]
+
+
+class Act(BaseModel):
+    model_config = {"extra": "forbid"}
+    id: str = Field(max_length=60)
+    action: Literal[tuple(script.ACTIONS)]
+    emotion: Literal[tuple(script.EMOTIONS)]
+    hold: Literal[tuple(script.PROPS)] = "none"
+
+
+class Shot(BaseModel):
+    """What the animated stage shows for one scene."""
+    model_config = {"extra": "forbid"}
+    speaker: str = Field(max_length=60)
+    place: Literal[tuple(script.PLACES)]
+    time: Literal[tuple(script.TIMES)]
+    weather: Literal[tuple(script.WEATHER)]
+    crowd: bool = False
+    party: bool = False
+    cast: list[Act] = Field(max_length=3)
+    feature: Literal[tuple(script.FEATURES)]
+    feature_text: str = Field("", max_length=40)
+    hold_text: str = Field("", max_length=40)
+    effect: Literal[tuple(script.EFFECTS)]
+    label: str = Field("", max_length=24)
+
+
 class Person(BaseModel):
     id: str = Field(max_length=60, min_length=1)
-    look: str = Field(max_length=500, min_length=1)
+    look: str = Field("", max_length=500)
     seed: int = 0
+    kind: Literal[tuple(script.KINDS)] | None = None
+    avatar: Avatar | None = None
+    color: str | None = Field(None, pattern=r"^#[0-9A-Fa-f]{6}$")
 
 
 class Bible(BaseModel):
-    people: list[Person] = Field(max_length=3)
-    setting: str = Field(max_length=600, min_length=1)
-    palette: str = Field(max_length=300)
-    mood: Literal[tuple(story.MOODS)]
+    people: list[Person] = Field(max_length=8)
+    setting: str = Field("", max_length=600)
+    palette: str = Field("", max_length=300)
+    mood: Literal[tuple(script.MOODS)]
+    turn: str | None = Field(None, max_length=12)
     seed: int = 0
 
 
@@ -231,17 +278,18 @@ class Scene(BaseModel):
     visual: str = Field(max_length=800)
     people: list[Annotated[str, Field(max_length=60)]] = Field(max_length=3)
     shows_town: bool = True
-    camera: Literal[tuple(story.CAMERAS)]
+    camera: Literal[tuple(dict.fromkeys((*story.CAMERAS, *script.CAMERAS)))]
     atmosphere: Literal[tuple(story.ATMOSPHERES)]
-    sfx: Literal[tuple(story.SFX)]
+    sfx: Literal[tuple(dict.fromkeys((*story.SFX, *script.SOUNDS)))]
     seed: int = 0
+    shot: Shot | None = None
 
 
 class Edit(BaseModel):
     rev: int
     title: str | None = Field(None, max_length=120, min_length=1)
     bible: Bible | None = None
-    scenes: list[Scene] | None = Field(None, min_length=1, max_length=24)
+    scenes: list[Scene] | None = Field(None, min_length=1, max_length=60)
     options: Options | None = None
 
 
@@ -262,14 +310,17 @@ def view(pid: str) -> dict:
     return {**pipeline.public_view(project_or_404(pid)), "job": db.active_job(pid)}
 
 
-def need_models() -> None:
-    st = db.get_settings()["story_model"]
-    gone = [f.label for f in models.missing(st)] + [e["label"] for n, e in engines.ENGINES.items() if not engines.find(n)]
+def need_models(style: str | None = None) -> None:
+    now = db.get_settings()
+    stills = (style or now["image_style"]) != "stage"
+    gone = [f.label for f in models.missing(now["story_model"], stills)] + [n for n in engines.needed(stills) if not engines.find(n)]
+    if gone and stills and now["image_style"] == "stage":
+        raise HTTPException(409, "Still pictures need the picture model, about 5 GB. In Settings, set Picture style to a still style, then choose Download models.")
     if gone:
         raise HTTPException(409, "Some downloads are missing. Open Settings and choose Download models first.")
 
 
-def check_text(text: str) -> None:
+def check_text(text: str, seconds: int = 60) -> None:
     if not text.strip():
         return
     clean = story.clean(text)
@@ -278,8 +329,9 @@ def check_text(text: str) -> None:
     n = story.word_count(clean)
     if n < 45:
         raise HTTPException(422, f"Your story is {n} words. It takes at least 45 to fill 30 seconds.")
-    if n > 165:
-        raise HTTPException(422, f"Your story is {n} words. Keep it under 165 so it fits in 60 seconds.")
+    most = max(165, round(seconds * 2.75))
+    if n > most:
+        raise HTTPException(422, f"Your story is {n} words. Keep it under {most} so it fits in {seconds} seconds, or pick a longer length.")
 
 
 def check_disk() -> None:
@@ -301,9 +353,10 @@ def projects(_: User):
 
 @app.post("/api/projects")
 def project_create(body: Create, _: User):
-    need_models()
+    picked = {**db.get_settings(), **body.options.given()}
+    need_models(picked["image_style"])
     check_disk()
-    check_text(body.text)
+    check_text(body.text, picked["target_seconds"])
     pid = db.create_project(pipeline.new_doc(body.topic, body.text, body.title, body.options.given()))
     review = db.get_settings()["review_story"] if body.review is None else body.review
     db.create_job("generate", pid, {"target": "story" if review else "video"})
@@ -312,7 +365,7 @@ def project_create(body: Create, _: User):
 
 @app.post("/api/batch")
 def batch(body: Batch, _: User):
-    need_models()
+    need_models(body.options.image_style)
     check_disk()
     topics = [t for t in (t.strip() for t in body.topics) if t] or [""] * body.count
     ids = []
@@ -343,6 +396,8 @@ def project_edit(pid: str, body: Edit, _: User):
         names = [p.id for p in body.bible.people]
         if len(set(names)) != len(names):
             raise HTTPException(422, "Two people have the same name. Give each a different one.")
+        if any(p.avatar is None and not p.look.strip() for p in body.bible.people):
+            raise HTTPException(422, "Everyone in the cast needs a description.")
         doc["bible"] = body.bible.model_dump()
     if body.scenes is not None:
         if not doc["bible"]:
@@ -354,7 +409,14 @@ def project_edit(pid: str, body: Edit, _: User):
             d["text"], d["visual"] = story.clean(s.text), story.clean(s.visual)
             if not story.word_count(d["text"]):
                 raise HTTPException(422, f"Scene {n} has nothing to narrate. Write a line or delete the scene.")
-            if not d["visual"]:
+            if d["shot"]:
+                d["shot"]["cast"] = [a for a in d["shot"]["cast"] if a["id"] in known]
+                d["people"] = [a["id"] for a in d["shot"]["cast"]]
+                if d["shot"]["speaker"] not in known:
+                    d["shot"]["speaker"] = script.NARRATOR
+                if d["camera"] not in script.CAMERAS:
+                    d["camera"] = "medium"
+            elif not d["visual"]:
                 raise HTTPException(422, f"Scene {n} has no picture description.")
             if not d["seed"]:  # added in the app; the seed stays the same on every later save
                 d["seed"] = doc["seed"] + 500 + int(d["id"][:6], 16) % 9000
@@ -389,9 +451,9 @@ def project_delete(pid: str, _: User):
 def project_generate(pid: str, body: Generate, _: User):
     doc = project_or_404(pid)
     not_busy(pid)
-    need_models()
+    need_models(pipeline.style_of(doc))
     check_disk()
-    check_text(body.text)
+    check_text(body.text, doc["options"]["target_seconds"])
     if body.text.strip():  # cut new scenes from the person's own words
         db.save_project(pid, {**doc, "draft_text": body.text})
     db.create_job("generate", pid, {"target": body.target, "rewrite": body.rewrite})
@@ -402,7 +464,7 @@ def project_generate(pid: str, body: Generate, _: User):
 def scene_redraw(pid: str, sid: str, _: User):
     doc = project_or_404(pid)
     not_busy(pid)
-    need_models()
+    need_models(pipeline.style_of(doc))
     s = next((s for s in doc["scenes"] if s["id"] == sid), None)
     if not s:
         raise HTTPException(404, "That scene no longer exists.")
@@ -452,6 +514,9 @@ def scene_image(pid: str, sid: str, _: User):
     from .depth import imread, imwrite
     if not re.fullmatch(r"[a-f0-9]{12}", sid):
         raise HTTPException(404)
+    drawn = config.PROJECTS / pid / f"image_{sid}.jpg"
+    if drawn.exists() and project_or_404(pid)["options"].get("image_style") == "stage":  # from the animated stage, already small
+        return FileResponse(drawn, headers={"Cache-Control": "private, max-age=86400"})
     src = asset_file(pid, f"image_{sid}.png")
     small = src.with_name(f"preview_{sid}.jpg")
     if not small.exists() or small.stat().st_mtime < src.stat().st_mtime:
@@ -537,10 +602,13 @@ async def events(request: Request, user: User):
 @app.get("/api/settings")
 def settings_get(_: User):
     return {"values": db.get_settings(),
-            "voices": [{"id": k, "label": v["label"]} for k, v in tts.VOICES.items()],
+            "voices": [{"id": k, "label": v["label"]} for k, v in tts.VOICES.items() if not k.startswith("cast_")],
             "music_files": sorted(p.name for p in config.MUSIC.iterdir() if p.suffix.lower() in sound.AUDIO_EXT),
             "story_models": [{"id": k, "label": v["label"], "ready": models.BY_KEY[v["file"]].present()} for k, v in models.STORY_MODELS.items()],
-            "choices": {"cameras": story.CAMERAS, "atmospheres": story.ATMOSPHERES, "sfx": story.SFX, "moods": story.MOODS}}
+            "choices": {"cameras": story.CAMERAS, "atmospheres": story.ATMOSPHERES, "sfx": story.SFX, "moods": script.MOODS,
+            "stage": {"places": script.PLACES, "times": script.TIMES, "weather": script.WEATHER, "actions": script.ACTIONS, "emotions": script.EMOTIONS, "props": script.PROPS, "features": script.FEATURES,
+                      "cameras": script.CAMERAS, "effects": script.EFFECTS, "sounds": script.SOUNDS, "kinds": script.KINDS, "hair": script.HAIR, "patterns": script.PATTERNS, "bottoms": script.BOTTOMS,
+                      "extras": script.EXTRAS, "colors": script.COLORS, "hair_colors": script.HAIR_COLORS, "skins": script.SKINS}}}
 
 
 @app.patch("/api/settings")
@@ -558,9 +626,10 @@ def system(_: User):
     todo = models.missing(st)
     return {"free": models.free_bytes(), "needed": models.bytes_needed(todo),
             "models": [{"label": f.label, "ready": f.present(), "size": f.size, "license": f.license} for f in models.wanted(st) if not f.key.startswith("voice_")],
-            "engines": [{"label": e["label"], "ready": bool(engines.find(n))} for n, e in engines.ENGINES.items()],
+            "engines": [{"label": engines.ENGINES[n]["label"], "ready": bool(engines.find(n))} for n in engines.needed()]
+            + [{"label": "Animation stage (Microsoft Edge)", "ready": bool(stage.browser())}],
             "devices": engines.gpu_devices(), "gpu": engines.has_gpu(),
-            "ready": not todo and all(engines.find(n) for n in engines.ENGINES),
+            "ready": not todo and all(engines.find(n) for n in engines.needed()),
             "tailscale": tailscale.status(), "version": __version__, "data": str(config.DATA)}
 
 

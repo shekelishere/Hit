@@ -1,0 +1,435 @@
+"""Scripts for the animated stage: who says what, who is who, and what happens in every shot.
+
+The model chooses from fixed lists (places, moves, feelings, things). Code then
+directs: it keeps people, weather and time consistent, puts speakers on screen,
+and varies the camera. Everything can be changed by hand afterwards.
+"""
+from __future__ import annotations
+
+import random
+import re
+from typing import Callable
+
+from . import db, story
+from .exemplars import EXEMPLARS
+from .llm import LLM
+from .tales import IDEAS, TALES
+
+NARRATOR, ME = "Narrator", "Me"
+PLACES = ["street", "town_square", "porch", "living_room", "bedroom", "kitchen", "bathroom", "hospital", "classroom", "school_hall", "shop", "diner", "office",
+          "attic", "church", "stage", "graveyard", "forest", "park", "beach", "lake", "farm", "station", "fairground", "rooftop", "clouds", "black"]
+OUTDOORS = {"street", "town_square", "porch", "graveyard", "forest", "park", "beach", "lake", "farm", "station", "fairground", "rooftop", "clouds"}
+TIMES = ["day", "sunset", "night"]
+WEATHER = ["none", "snow", "rain", "leaves", "fog"]
+ACTIONS = ["idle", "talk", "walk", "run", "wave", "point", "cheer", "dance", "jump", "cartwheel", "hug", "run_hug", "hold_up", "carry", "offer", "cry", "kneel", "sit", "lie",
+           "look_up", "look_down", "shock", "shrug", "no", "nod", "think", "write", "knock", "push", "sneak", "float", "fall", "sleep", "shiver", "laugh", "bow", "clap", "open_arms", "pet"]
+EMOTIONS = ["happy", "laugh", "calm", "neutral", "sad", "cry", "shock", "worried", "angry", "love", "sleepy", "smug", "wink", "tender", "scared", "blank"]
+PROPS = ["none", "letter", "photo", "phone", "book", "flower", "flowers", "cup", "candle", "lantern", "key", "gift", "cake", "balloon", "umbrella", "teddy", "pizza", "ice_cream", "apple",
+         "bread", "broom", "suitcase", "bag", "sign", "calendar", "bell", "camera", "watch", "clock", "radio", "coin", "medicine", "map", "microphone", "hammer", "fish", "egg", "crown", "heart"]
+FEATURES = ["none", "fridge", "tv", "piano", "record_player", "mirror", "bathtub", "door", "grave", "tree", "christmas_tree", "car", "ice_cream_truck", "bus", "phone_booth", "telephone", "well",
+            "statue", "table", "birthday_table", "empty_chair", "armchair", "bed", "crib", "dog", "cat", "snowman", "scarecrow", "boat", "rocket", "mailbox", "candles", "boxes", "gifts", "bench"]
+CAMERAS = ["wide", "medium", "close", "over_shoulder", "low", "high", "detail", "behind", "push_in", "pull_out", "orbit"]
+EFFECTS = ["none", "glow", "hearts", "confetti", "sparkles", "music", "fireworks", "zzz", "question", "surprise", "anger", "bubbles", "steam", "cold", "dust", "flash", "memory", "ghost", "dark", "rewind"]
+SOUNDS = ["none", "pop", "ding", "boing", "chime", "whoosh", "applause", "phone_ring", "bark", "meow", "splash", "tick", "magic", "heartbeat", "door_creak", "knock", "footsteps", "bell", "wind_gust", "thunder", "boom", "whisper", "static"]
+MOODS = ["playful", "dread", "sorrow", "ritual", "static"]
+TONES = {"heart": "Funny, then moving", "creepy": "Creepy"}
+
+KINDS = ["boy", "girl", "man", "woman", "old_man", "old_woman", "creature"]
+HAIR = ["spiky", "short", "side", "long", "bob", "ponytail", "pigtails", "bun", "curly", "balding", "none"]
+PATTERNS = ["plain", "stripes", "band", "star", "heart", "buttons", "vest"]
+BOTTOMS = ["trousers", "shorts", "skirt", "dress"]
+EXTRAS = ["glasses", "sunglasses", "mustache", "beard", "cap", "chef_hat", "sailor_hat", "police_hat", "beanie", "santa_hat", "party_hat", "crown", "bow", "headphones", "scarf", "apron", "tie",
+          "suspenders", "backpack", "stethoscope", "badge", "freckles", "big_nose", "blush", "wings", "halo"]
+COLORS = {"red": "#e0453f", "orange": "#f08a32", "yellow": "#f2bd35", "green": "#2f9e57", "teal": "#2f9c98", "blue": "#3f7fd0", "navy": "#2b3f7c", "purple": "#7b5fc0",
+          "pink": "#ef7fa6", "white": "#fbf6ec", "brown": "#8a5a3a", "grey": "#7d8596", "black": "#2c2c38"}
+HAIR_COLORS = {"black": "#2b2024", "brown": "#5b3424", "blond": "#f0b93a", "ginger": "#d9662e", "grey": "#9a9dab", "white": "#eceaf0"}
+SKINS = {"fair": "#ffd2ae", "peach": "#f3b98b", "tan": "#d99a66", "brown": "#a86b43", "dark": "#7d4d33", "fuzzy": "#7aa86a"}
+BUILDS = {"boy": "child", "girl": "child", "man": "adult", "woman": "adult", "old_man": "old", "old_woman": "old", "creature": "round"}
+CAPTIONS = ["#ffd95a", "#ff9ed0", "#8ff0b4", "#ffab6b", "#8fd4ff", "#c9a8ff"]
+STR = {"type": "string"}
+
+WRITER = """You write very short spoken stories for an animated video with blocky toy-like characters. Children and adults both watch.
+
+Your rules:
+- The first line begins "In this town," and states one impossible rule of the town in plain words, under 12 words.
+- Every line is short and spoken: 3 to 11 words. Plain words only. One thing happens in each line, and it can be seen.
+- The start is fast and funny. The jokes are about silly things the rule does to other people.
+- Then it becomes personal: one person the narrator loves, one thing the narrator wants.
+- Nobody explains feelings. Show what people do and say.
+- The last line is one short, plain sentence that makes everything before it mean something new. Nothing comes after it."""
+
+DIRECTOR = """You are directing a fast, warm animated short with blocky toy-like characters on a small set of stages.
+For every line you choose what is on screen. Show what the line says, literally, with the right place, people, move and feeling. People react to what happens."""
+
+
+def _obj(**props) -> dict:
+    return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
+
+
+def _list(item: dict, lo: int, hi: int) -> dict:
+    return {"type": "array", "minItems": lo, "maxItems": hi, "items": item}
+
+
+def parse(text: str) -> list[dict]:
+    """Reads a script typed by hand: one line each, "Name: words" for anyone who speaks. Plain prose works too."""
+    text = text.replace("\r", "").strip()
+    out = []
+    rows = [r.strip() for r in text.split("\n") if r.strip()]
+    for row in rows:
+        m = re.match(r"^([A-Z][\w'. ]{0,22}):\s+(.+)$", row)
+        who, words = (m[1].strip(), m[2]) if m else (NARRATOR, row)
+        for piece in beats(story.clean(words)):
+            out.append({"who": who, "text": piece})
+    return out
+
+
+def beats(text: str) -> list[str]:
+    """Cuts prose into lines of one short sentence, or two very short ones."""
+    out: list[str] = []
+    for s in story.split_sentences(text):
+        if story.word_count(s) > 17:
+            cuts = [m.end() for m in re.finditer(r"[,;:]\s", s)]
+            if cuts:
+                c = min(cuts, key=lambda i: abs(i - len(s) / 2))
+                if story.word_count(s[:c]) >= 4 and story.word_count(s[c:]) >= 4:
+                    out += [s[:c].strip(), s[c:].strip()]
+                    continue
+        if out and story.word_count(out[-1]) + story.word_count(s) <= 7 and not out[-1].lower().startswith(story.OPENING):
+            out[-1] += " " + s
+        else:
+            out.append(s)
+    return out
+
+
+def words_of(lines: list[dict]) -> int:
+    return sum(story.word_count(x["text"]) for x in lines)
+
+
+def problems(lines: list[dict], target: int) -> list[str]:
+    want, n, out = target * story.WORDS_PER_SECOND, words_of(lines), []
+    if not lines[0]["text"].lower().startswith(story.OPENING) or lines[0]["who"] != NARRATOR:
+        out.append('The first line must be the Narrator and begin with "In this town,".')
+    if n < want * 0.72:
+        out.append(f"It is {n} words and must be about {round(want)}. Add lines where something happens.")
+    if n > want * 1.25:
+        out.append(f"It is {n} words and must be about {round(want)}. Cut whole lines.")
+    own = " ".join(x["text"] for x in lines[1:])
+    theirs = set().union(*(story._runs(" ".join(y.split(": ", 1)[1] for y in t["lines"]), 5) for t in TALES))
+    lifted = story._runs(own, 5) & theirs
+    if len(lifted) > 1:
+        out.append(f'It copies an example: "{" ".join(next(iter(lifted)))}". Use new events and words.')
+    if all(x["who"] == NARRATOR for x in lines):
+        out.append("Nobody speaks. Give the people in the story short lines of their own.")
+    return out
+
+
+def write_tale(llm: LLM, topic: str, target: int, seed: int, report: Callable[[float, str], None]) -> dict:
+    """Funny, then moving. Returns {title, premise, lines, turn}."""
+    rng = random.Random(seed)
+    ideas = db.recent_ideas(200)
+    told = {i["title"] for i in ideas}
+    recent = " ".join(i["premise"] for i in ideas[:5])
+    picks = rng.sample([t for t in TALES if t["truth"] not in recent] or TALES, 3)
+    ready = [x for x in IDEAS if x["title"] not in told]
+    if topic.strip():
+        report(0.03, "Choosing a twist")
+        menu = "\n".join(f"{n}. {t['trick']}" for n, t in enumerate(picks, 1))
+        k = llm.ask(WRITER, f"The rule: In this town, {topic.strip()}\n\nWhich twist suits that rule best?\n{menu}",
+                    _obj(number={"type": "integer", "minimum": 1, "maximum": len(picks)}), seed, 0.3, 30)["number"]
+        model, subject = picks[k - 1], f"The town's rule is: In this town, {topic.strip()}"
+    else:
+        model = picks[0]
+        things = rng.sample(["doors", "birthdays", "umbrellas", "names", "stars", "songs", "mirrors", "letters", "kites", "trees", "buttons", "the moon", "stairs", "soup", "trains", "lost teeth",
+                             "gloves", "echoes", "kisses", "secrets", "pockets", "cats", "bells", "sneezes", "wishes", "bread", "paint", "the sea", "statues", "chairs", "hats", "yawns"], 6)
+        subject = f"Invent a new impossible town rule about one of these: {', '.join(things)}. It must be simple, physical, and easy to picture."
+    others = rng.sample([t for t in TALES if t is not model], 2)
+    show = lambda t, n: f"EXAMPLE {n}\nTwist: {t['trick']}\nOutline:\n" + "\n".join(f"{i}. {b}" for i, b in enumerate(t["beats"], 1)) + "\nScript:\n" + "\n".join(t["lines"])  # noqa: E731
+    study = "\n\n".join(show(t, n) for n, t in enumerate(others, 1))
+    used = "\n".join(f"- {i['title']}: {i['premise'][:90]}" for i in ideas[:10])
+    outline = "\n".join(f"{i}. {b}" for i, b in enumerate(model["beats"], 1))
+    report(0.06, "Working out the twist")
+    plan = None if topic.strip() or not ready else rng.choice(ready)
+    truth = plan["turn"] if plan else model["truth"]
+    plan = plan or llm.ask(WRITER, f"""{study}
+
+
+YOUR STORY
+{subject}
+Twist: {model['trick']}
+What is really going on: {model['truth']}
+Outline:
+{outline}
+{('Do not repeat these earlier stories:' + chr(10) + used) if used else ''}
+
+Plan it. Share no rule, object, name or event with the examples.
+- hook: the first line, starting "In this town,", stating the rule.
+- joke_one, joke_two: two silly things the rule does to two named people. Short, visual, different from each other.
+- loved_one: one word for the person the narrator cares about, such as Mum, Grandad, Nora.
+- want: what the narrator wants from the rule, in one sentence.
+- clue: an ordinary detail shown early that only makes sense at the end.
+- turn: what the narrator finds out, in one sentence. It must follow from the rule and the clue.
+- last_line: the exact final sentence, under 13 words, doing what LAST LINE asks.
+- title: 2 to 5 words that give nothing away.""",
+                   _obj(hook=STR, joke_one=STR, joke_two=STR, loved_one={"type": "string", "maxLength": 14}, want=STR, clue=STR, turn=STR, last_line={"type": "string", "maxLength": 85}, title=STR),
+                   seed, 0.8, 900, on_text=lambda n: report(0.06 + 0.24 * min(1, n / 1300), "Working out the twist"))
+    words, count = round(target * story.WORDS_PER_SECOND), max(11, round(target * story.WORDS_PER_SECOND / 7.1))
+    line = _obj(who={"type": "string", "maxLength": 14}, text={"type": "string", "maxLength": 78})
+    funny = max(4, round(count * 0.33))
+    ask = f"""{study}
+
+
+YOUR STORY
+First line: {plan['hook']}
+Joke one: {plan['joke_one']}
+Joke two: {plan['joke_two']}
+The person the narrator loves: {plan['loved_one']}
+What the narrator wants: {plan['want']}
+Clue: {plan['clue']}
+What is found out: {plan['turn']}
+Final line: {plan['last_line']}
+
+Write the script in the same rhythm as the examples, sharing no events, objects or wording with them.
+- "opening": {funny} to {funny + 2} lines. The rule, then the two jokes. The people in the jokes say something silly themselves.
+- "heart": {count - funny - 1} to {count - funny + 2} lines. The narrator's own story, step by step, up to the final line.
+- who is "Narrator" for the voice over the pictures, "Me" when the narrator speaks inside the scene, or a one-word name. At least four lines are spoken by other people or Me. Each of those is under 9 words.
+- No more than five different speakers. About {words} words in all.
+- Each line must make sense after the one before it. Tell every step needed to understand the ending: first the want, then the clue, then what is found out. Write only spoken words."""
+    best, worst, bad = None, 99, []
+    for attempt in range(3):
+        base = 0.3 + attempt * 0.2
+        report(base, "Writing the script" if not attempt else f"Rewriting, pass {attempt + 1}")
+        fix = f"\n\nYour last draft was:\n{as_text(best['lines'])}\n\nFix this and keep what works:\n- " + "\n- ".join(bad) if best else ""
+        d = llm.ask(WRITER, ask + fix, _obj(opening=_list(line, funny, funny + 2), heart=_list(line, count - funny - 2, count - funny + 3)), seed + attempt + 1, 0.75, 2200,
+                    lambda n, b=base: report(b + 0.2 * min(1, n / (words * 9)), "Writing the script"))
+        tidy_up = lambda xs: [{"who": name(x["who"]), "text": story.clean(x["text"]).strip('"')} for x in xs if story.word_count(x["text"])]  # noqa: E731
+        opening, heart = tidy_up(d["opening"]), tidy_up(d["heart"])
+        last = story.clean(plan["last_line"])
+        kept = story.land([x["text"] for x in heart], last)
+        while len(heart) > 3 and heart[-1]["text"] not in kept:
+            heart.pop()
+        if heart[-1]["text"] not in kept or not kept.endswith(heart[-1]["text"]):
+            heart.append({"who": NARRATOR, "text": last})
+        lines = opening + heart
+        if story.word_count(lines[0]["text"]) < 4 or not lines[0]["text"].lower().startswith(story.OPENING):
+            lines[0] = {"who": NARRATOR, "text": story.clean(plan["hook"])}
+        lines[0]["who"] = NARRATOR
+        bad = problems(lines, target)
+        if best is None or len(bad) < worst:
+            best, worst = {"lines": lines, "turn": len(opening)}, len(bad)
+        if not bad:
+            break
+    if not best["lines"][0]["text"].lower().startswith(story.OPENING):
+        raise RuntimeError('The story model did not open with "In this town". Generate again, or write the story yourself.')
+    return {"title": story.clean(plan["title"]).strip('".'), "premise": story.clean(f"{plan['hook']} {truth}"), **best}
+
+
+def write_creepy(llm: LLM, topic: str, target: int, seed: int, report: Callable[[float, str], None]) -> dict:
+    s = story.write_story(llm, topic, min(target, 56), seed, report)
+    lines = [{"who": NARRATOR, "text": b} for b in beats(s["text"])]
+    return {"title": s["title"], "premise": s["premise"], "lines": lines, "turn": max(1, len(lines) - 1)}
+
+
+def name(who: str) -> str:
+    w = re.sub(r"[^A-Za-z' ]", "", who).strip()
+    w = w.split()[-1] if w else NARRATOR
+    if w.lower() in ("narrator", "voice", "voiceover"):
+        return NARRATOR
+    return ME if w.lower() in ("me", "i", "myself") else w[:1].upper() + w[1:14]
+
+
+def as_text(lines: list[dict]) -> str:
+    return "\n".join(f"{x['who']}: {x['text']}" if x["who"] != NARRATOR else x["text"] for x in lines)
+
+
+# --- casting ---
+def avatar(c: dict) -> dict:
+    """Turns casting choices into the exact look the stage draws."""
+    extra = list(dict.fromkeys(e for e in c.get("extra", []) if e in EXTRAS))[:3]
+    kind = c["kind"]
+    if kind in ("girl", "woman", "old_woman"):
+        extra.append("lashes")
+    if kind in ("boy", "girl") and "blush" not in extra:
+        extra.append("blush")
+    return {"skin": SKINS[c["skin"]], "hair": c["hair"], "hair_color": HAIR_COLORS[c["hair_color"]], "top": COLORS[c["top"]], "pattern": c["pattern"],
+            "pattern_color": COLORS["white"] if c["top"] not in ("white", "yellow") else COLORS["red"], "bottom": c["bottom"], "bottom_color": COLORS[c["bottom_color"]],
+            "extra": extra, "build": BUILDS[kind]}
+
+
+PERSON = dict(kind={"enum": KINDS}, skin={"enum": list(SKINS)}, hair={"enum": HAIR}, hair_color={"enum": list(HAIR_COLORS)}, top={"enum": list(COLORS)}, pattern={"enum": PATTERNS},
+              bottom={"enum": BOTTOMS}, bottom_color={"enum": list(COLORS)}, extra=_list({"enum": EXTRAS}, 0, 2))
+KIN = {"mum": "woman", "mom": "woman", "mother": "woman", "dad": "man", "father": "man", "grandad": "old_man", "granddad": "old_man", "grandpa": "old_man", "grandma": "old_woman",
+       "granny": "old_woman", "nana": "old_woman", "sister": "girl", "brother": "boy", "aunt": "woman", "uncle": "man", "girl": "girl", "boy": "boy"}
+
+
+def cast(llm: LLM, title: str, lines: list[dict], seed: int) -> dict:
+    speakers = list(dict.fromkeys(x["who"] for x in lines if x["who"] not in (NARRATOR, ME)))[:5]
+    text = as_text(lines)
+    c = llm.ask(DIRECTOR, f"""Script "{title}":
+{text}
+
+Cast it.
+- others: up to three more people who are talked about and must be seen but never speak, as one-word names. Not the narrator, not animals or things. Often empty.
+- season: the one kind of weather for the whole film.
+- time: the time of day most of it happens.""",
+                _obj(others=_list({"type": "string", "maxLength": 14}, 0, 3), season={"enum": WEATHER}, time={"enum": TIMES}), seed, 0.4, 120)
+    ids = [ME, *speakers]
+    for o in c["others"]:
+        n = name(o)
+        if n not in ids and n != NARRATOR and n.lower() in text.lower() and len(ids) < 7:
+            ids.append(n)
+    looks = llm.ask(DIRECTOR, f"""Script "{title}":
+{text}
+
+Dress the cast: {', '.join(ids)}. "{ME}" is the narrator. Give each one, in that order, a look that shows who they are at a glance: their job, age and character.
+Everyone needs a different color top and a different hair shape. Use extras for jobs and habits, such as an apron and chef hat for a baker. "fuzzy" skin is only for creatures.""",
+                    _obj(people=_list(_obj(**PERSON), len(ids), len(ids))), seed + 3, 0.7, 150 * len(ids))["people"]
+    people, tops, hairs = [], set(), set()
+    for i, (pid, look) in enumerate(zip(ids, looks)):
+        look["kind"] = KIN.get(pid.lower(), look["kind"])
+        if look["kind"] != "creature" and look["skin"] == "fuzzy":
+            look["skin"] = "peach"
+        if look["kind"] in ("boy", "man", "old_man"):
+            if look["bottom"] in ("skirt", "dress"):
+                look["bottom"] = "trousers"
+            if look["hair"] in ("pigtails", "bun", "ponytail", "bob"):
+                look["hair"] = "short"
+        else:
+            look["extra"] = [e for e in look["extra"] if e not in ("mustache", "beard")] if look["kind"] != "creature" else look["extra"]
+            if look["hair"] in ("balding", "none") and look["kind"] != "creature":
+                look["hair"] = "long"
+        if look["kind"].startswith("old"):
+            look["hair_color"] = "white" if look["hair_color"] not in ("grey", "white") else look["hair_color"]
+        elif look["kind"] in ("boy", "girl") and look["hair_color"] in ("grey", "white"):
+            look["hair_color"] = "brown"
+        if look["top"] in tops:
+            look["top"] = next((t for t in COLORS if t not in tops and t != look["bottom_color"]), look["top"])
+        if look["top"] == look["bottom_color"] and look["bottom"] != "dress":
+            look["bottom_color"] = "navy" if look["top"] != "navy" else "grey"
+        if look["hair"] in hairs and look["kind"] in ("boy", "man"):
+            look["hair"] = next((h for h in ("spiky", "side", "short", "curly") if h not in hairs), look["hair"])
+        tops.add(look["top"])
+        hairs.add(look["hair"])
+        people.append({"id": pid, "kind": look["kind"], "avatar": avatar(look), "color": CAPTIONS[i % len(CAPTIONS)], "look": ""})
+    return {"people": people, "season": c["season"], "time": c["time"]}
+
+
+# --- staging ---
+def _said(word: str, text: str) -> bool:
+    return bool(re.search(rf"\b{word}\b", text, re.I))
+
+
+SHOWN = {  # words that should be seen when they are said: word -> (list it belongs to, item)
+    "fridge": "fridge", "television|tv": "tv", "piano": "piano", "record": "record_player", "mirror": "mirror", "bath|bathtub": "bathtub", "grave|tombstone": "grave", "truck": "ice_cream_truck",
+    "bus": "bus", "car": "car", "telephone": "telephone", "phone booth": "phone_booth", "well": "", "statue": "statue", "dog|puppy": "dog", "cat|kitten": "cat", "snowman|snowmen": "snowman",
+    "scarecrow": "scarecrow", "boat": "boat", "rocket": "rocket", "mailbox": "mailbox", "crib": "crib", "empty chair": "empty_chair", "christmas tree": "christmas_tree"}
+HELD = {"letter|note|label": "letter", "photo|picture": "photo", "phone": "phone", "book": "book", "flowers": "flowers", "flower": "flower", "candle": "candle", "lantern": "lantern", "key": "key", "gift|present": "gift",
+        "cake": "cake", "balloon": "balloon", "umbrella": "umbrella", "teddy": "teddy", "pizza|pizzas": "pizza", "ice cream": "ice_cream", "apple": "apple", "bread": "bread", "suitcase": "suitcase", "map": "map",
+        "watch": "watch", "radio": "radio", "coin|coins": "coin", "fish|goldfish": "fish", "crown": "crown", "calendar": "calendar", "camera": "camera", "broom": "broom", "egg|eggs": "egg"}
+
+
+def direct(lines: list[dict], shots: list[dict], who: dict, turn: int) -> list[dict]:
+    """Corrects what a small model gets wrong, so every shot shows its line and the cuts keep moving."""
+    ids = [p["id"] for p in who["people"]]
+    last_cam, out = "", []
+    for i, (ln, s) in enumerate(zip(lines, shots)):
+        text, speaker = ln["text"], ln["who"]
+        people = []
+        for a in s["cast"]:
+            if a["id"] in ids and a["id"] not in [x["id"] for x in people]:
+                people.append({"id": a["id"], "action": a["action"], "emotion": a["emotion"], "hold": a.get("hold", "none")})
+        named = [p for p in ids if p != ME and _said(re.escape(p), text)]
+        want = ([speaker] if speaker != NARRATOR else []) + named
+        if speaker == NARRATOR and not named and not people and i and re.search(r"\b(I|me|my)\b", text):
+            want.append(ME)
+        for w in want:
+            if w not in [x["id"] for x in people]:
+                people.append({"id": w, "action": "talk" if w == speaker else "idle", "emotion": "neutral" if i >= turn else "happy", "hold": "none"})
+        people.sort(key=lambda a: a["id"] not in want)
+        people = people[:3]
+        for a in people:
+            if a["id"] == speaker and a["action"] in ("idle", "look_down", "look_up"):
+                a["action"] = "talk"
+            if a["action"] in ("hug", "run_hug") and len(people) < 2 and s["feature"] == "none":
+                a["action"] = "open_arms"
+            if a["emotion"] in ("neutral", "blank") and i < turn:
+                a["emotion"] = "happy"
+        seen = s["feature"] != "none" or any(a["hold"] != "none" for a in people)
+        if not seen:
+            for pat, item in SHOWN.items():
+                if item and _said(f"(?:{pat})", text):
+                    s["feature"] = item
+                    break
+            else:
+                for pat, item in HELD.items():
+                    if _said(f"(?:{pat})", text) and people:
+                        people[0]["hold"] = item
+                        if people[0]["action"] in ("idle", "talk"):
+                            people[0]["action"] = "offer" if i % 2 else "hold_up"
+                        break
+        cam = s["camera"]
+        hugging = any(a["action"].endswith("hug") for a in people)
+        held = any(a["hold"] != "none" for a in people)
+        if i == 0:
+            cam = "wide"
+        elif cam == "over_shoulder" and len(people) != 2 or cam == "detail" and s["feature"] == "none" and not held or cam == "behind" and s["place"] not in OUTDOORS:
+            cam = "medium"
+        elif not people and cam in ("close", "push_in"):
+            cam = "detail" if s["feature"] != "none" else "wide"
+        if cam == last_cam:
+            cam = next(c for c in (("close", "medium", "push_in") if hugging or people else ("wide", "pull_out", "low")) if c != last_cam)
+        last_cam = cam
+        out_here = s["place"] in OUTDOORS
+        fx = s["effect"] if not (s["effect"] == "fireworks" and not out_here) else "sparkles"
+        out.append({"speaker": speaker, "place": s["place"], "time": s["time"], "weather": who["season"], "crowd": bool(s["crowd"]) and out_here or i == 0, "party": bool(s.get("party")), "cast": people,
+                    "feature": s["feature"], "feature_text": "", "hold_text": story.clean(s.get("writing") or "")[:36], "camera": cam, "effect": fx, "label": story.clean(s.get("label") or "")[:22], "sfx": s["sfx"]})
+    return out
+
+
+def stage(llm: LLM, title: str, lines: list[dict], turn: int, who: dict, seed: int, report: Callable[[float, str], None]) -> list[dict]:
+    ids = [p["id"] for p in who["people"]]
+    shot = _obj(place={"enum": PLACES}, time={"enum": TIMES}, cast=_list(_obj(id={"enum": ids}, action={"enum": ACTIONS}, emotion={"enum": EMOTIONS}, hold={"enum": PROPS}), 0, 3),
+                feature={"enum": FEATURES}, camera={"enum": CAMERAS}, effect={"enum": EFFECTS}, crowd={"type": "boolean"}, sfx={"enum": SOUNDS},
+                label={"type": "string", "maxLength": 20}, writing={"type": "string", "maxLength": 34})
+    whole = "\n".join(f"{i}. {x['who']}: {x['text']}" for i, x in enumerate(lines, 1))
+    shots: list[dict] = []
+    size = 6
+    for start in range(0, len(lines), size):
+        part = lines[start:start + size]
+        before = shots[-1] if shots else None
+        note = f"\nLine {start} was staged in {before['place']} at {before['time']}, with {', '.join(a['id'] for a in before['cast']) or 'nobody'}." if before else ""
+        k = len(shots)
+        got = llm.ask(DIRECTOR, f"""Script "{title}":
+{whole}
+
+Cast: {', '.join(f"{p['id']} ({p['kind'].replace('_', ' ')})" for p in who['people'])}. "{ME}" is the narrator as seen on screen.
+Most of it happens at {who['time']}.{note}
+
+Stage lines {start + 1} to {start + len(part)}, one shot each, in order:
+- place: where this line happens. Stay in the same place while the scene continues. Jokes each get their own place.
+- cast: everyone on screen, at most three, with what each does and feels right then. Whoever speaks must be there. The narrator's words are shown with the people they are about. hold is what is in their hand.
+- feature: one big thing standing in the scene if the line needs it, or none.
+- camera: change it every line. close for feelings, wide for a new place, detail for an object, push_in for a big moment.
+- effect: only when it helps the line. memory for the past. Otherwise none.
+- crowd: true only if townspeople are watching.
+- sfx: a sound that fits, or none.
+- label: a short title on screen only when time jumps, such as "3 years later". Usually empty.
+- writing: the words on a letter, sign or calendar that is shown. Usually empty.""",
+                      _obj(shots=_list(shot, len(part), len(part))), seed + 50 + start, 0.6, 230 * len(part),
+                      lambda n, k=k: report(0.25 + 0.75 * min(1, (k + min(size, n / 330)) / len(lines)), f"Staging line {min(len(lines), k + 1 + n // 330)} of {len(lines)}"))["shots"]
+        shots += got
+    return direct(lines, shots, who, turn)
+
+
+def board(llm: LLM, title: str, lines: list[dict], turn: int, tone: str, seed: int, report: Callable[[float, str], None]) -> dict:
+    """The cast and every shot, in the shape a project stores."""
+    report(0.0, "Casting the story")
+    who = cast(llm, title, lines, seed)
+    report(0.25, "Staging the scenes")
+    shots = stage(llm, title, lines, turn, who, seed, report)
+    scenes = []
+    for n, (ln, s) in enumerate(zip(lines, shots)):
+        sid = db.new_id()
+        scenes.append({"id": sid, "text": ln["text"], "visual": "", "people": [a["id"] for a in s["cast"]], "shows_town": False, "camera": s.pop("camera"), "atmosphere": "clear",
+                       "sfx": s.pop("sfx"), "seed": seed + 100 + n, "shot": s})
+    return {"bible": {"people": [{**p, "seed": 0} for p in who["people"]], "setting": "", "palette": "", "mood": "playful" if tone == "heart" else "dread", "seed": 0, "turn": scenes[min(turn, len(scenes) - 1)]["id"]},
+            "scenes": scenes}

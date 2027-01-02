@@ -3,9 +3,10 @@ import { Plus, X } from 'lucide-react'
 import { api, type Options, type Project, type Settings } from '../api'
 import { go, link } from '../router'
 import { attempt, toast, useStore } from '../store'
+import { LENGTHS, STYLES, TONES } from './Project'
 import { Area, Field, Segments, Select, Switch } from '../ui'
 
-const STARTERS = ['nobody answers the door after nine', 'the school bus has one stop too many', 'every family photo has the same man in it', 'the church bell rings for people before they die', 'you never tell a child what the lake is called']
+const STARTERS = ['your shadow tells the truth', 'birthdays can be given away', 'every lost thing ends up in the same well', 'snowmen remember who built them', 'the radio plays tomorrow']
 const DRAFT = 'towntales-draft'
 type Mode = 'idea' | 'own' | 'batch'
 type Draft = { mode: Mode; idea: string; own: string; title: string; topics: string[]; count: number }
@@ -60,8 +61,8 @@ export default function Create() {
       {d.mode === 'own' && (
         <>
           <Field label="Title">{(id) => <input id={id} value={d.title} maxLength={120} onChange={(e) => put({ title: e.target.value })} />}</Field>
-          <Field label="Story" hint={`It opens with "In this town", which is added if you leave it out. ${n ? `${n} words, about ${Math.round(n / 2.35)} seconds.` : 'Aim for 75 to 140 words.'}`}>
-            {(id) => <Area id={id} rows={8} maxLength={2800} value={d.own} onChange={(o) => put({ own: o })} />}
+          <Field label="Story" hint={`It opens with "In this town", which is added if you leave it out. ${n ? `${n} words, about ${Math.round(n / 2.35)} seconds.` : 'Aim for 75 to 140 words.'}${v.image_style === 'stage' ? ' Start a line with a name and a colon to let that character say it.' : ''}`}>
+            {(id) => <Area id={id} rows={8} maxLength={3000} value={d.own} onChange={(o) => put({ own: o })} />}
           </Field>
         </>
       )}
@@ -84,10 +85,11 @@ export default function Create() {
           <h2>How it sounds and looks</h2>
           <div className="grid2">
             <Field label="Narrator">{(id) => <Select id={id} value={v.voice!} onChange={(voice) => setOpt({ ...opt, voice })} options={settings.voices.map((x) => [x.id, x.label])} />}</Field>
-            {d.mode !== 'own' && <Field label="Length">{(id) => <Select id={id} value={String(v.target_seconds)} onChange={(s) => setOpt({ ...opt, target_seconds: Number(s) })} options={[['32', 'About 30 seconds'], ['45', 'About 45 seconds'], ['56', 'Just under 60 seconds']]} />}</Field>}
-            <Field label="Picture style">{(id) => <Select id={id} value={v.image_style!} onChange={(image_style) => setOpt({ ...opt, image_style })} options={[['roblox', 'Roblox'], ['film', 'Realistic film']]} />}</Field>
-            <Field label="Picture size">{(id) => <Select id={id} value={v.image_quality!} onChange={(image_quality) => setOpt({ ...opt, image_quality })} options={[['draft', 'Draft, fastest'], ['standard', 'Standard'], ['high', 'High, slowest']]} />}</Field>
-            <Field label="Music">{(id) => <Select id={id} value={v.music_mood!} onChange={(music_mood) => setOpt({ ...opt, music_mood })} options={[['auto', 'Match the story'], 'dread', 'sorrow', 'ritual', 'static']} />}</Field>
+            <Field label="Story">{(id) => <Select id={id} value={v.tone!} onChange={(tone) => setOpt({ ...opt, tone })} options={TONES} />}</Field>
+            <Field label="Length">{(id) => <Select id={id} value={String(v.target_seconds)} onChange={(s) => setOpt({ ...opt, target_seconds: Number(s) })} options={LENGTHS} />}</Field>
+            <Field label="Picture style">{(id) => <Select id={id} value={v.image_style!} onChange={(image_style) => setOpt({ ...opt, image_style })} options={STYLES} />}</Field>
+            {v.image_style !== 'stage' && <Field label="Picture size">{(id) => <Select id={id} value={v.image_quality!} onChange={(image_quality) => setOpt({ ...opt, image_quality })} options={[['draft', 'Draft, fastest'], ['standard', 'Standard'], ['high', 'High, slowest']]} />}</Field>}
+            <Field label="Music">{(id) => <Select id={id} value={v.music_mood!} onChange={(music_mood) => setOpt({ ...opt, music_mood })} options={[['auto', 'Match the story'], 'playful', 'dread', 'sorrow', 'ritual', 'static']} />}</Field>
           </div>
           {d.mode !== 'batch' && <Switch label="Let me check the story first" hint="Stops after writing so you can edit before pictures are made." checked={review ?? settings.values.review_story} onChange={setReview} />}
         </section>

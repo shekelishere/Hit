@@ -16,19 +16,27 @@ def main() -> int:
     for f in models.missing(db.get_settings()["story_model"]):
         bad += 1
         line(False, f"{f.label} is not downloaded")
-    for name, spec in engines.ENGINES.items():
+    for name in engines.needed():
+        spec = engines.ENGINES[name]
         found = engines.find(name)
         bad += not found
         line(bool(found), spec["label"])
     gpu = engines.has_gpu()
     line(True if gpu else None, f"Graphics: {'; '.join(engines.gpu_devices()) or 'none'}" + ("" if gpu else
-         " (pictures would be drawn on the processor, which is slow. Update the AMD driver)"))
+         " (stories would be written on the processor, which is slow. Update the AMD driver)"))
     try:
         render.ffmpeg()
         line(True, "Video encoder: " + ("AMD hardware (AMF)" if render.amf_works() else "processor (x264)"))
     except Exception as e:
         bad += 1
         line(False, f"Video encoder: {e}")
+    try:
+        from . import stage
+        gpu_name = stage.test()
+        line("swiftshader" not in gpu_name.lower() or None, f"3D stage: {gpu_name}")
+    except Exception as e:
+        bad += 1
+        line(False, f"3D stage: {e}")
     try:
         from . import tts
         audio, words = tts.synthesize("In this town, everything works.", "onyx_deep", 0.92, -1)

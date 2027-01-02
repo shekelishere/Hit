@@ -31,7 +31,7 @@ jobs:
       - name: Start.bat and one real video
         run: |
           start "app" /b cmd /c "Start.bat --no-browser > app.log 2>&1"
-          .venv\Scripts\python.exe -u tests\e2e.py --out e2e.mp4 --minutes 140 --text "In this town, nobody answers the door after nine. Every night at 9:04, somebody knocks three times. It is never loud. Mr. Hale opened his door in March, and by morning his house was for sale. Nobody asked where he went. Last week I forgot my keys and got home late. So I knocked. Every light on the street went out. I have been knocking ever since."
+          .venv\Scripts\python.exe -u tests\e2e.py --out e2e.mp4 --minutes 140 --text "In this town, falling stars land in the garden. / Ollie: Mine landed in my soup! / The mayor wears one as a hat. / Mayor: My hair is gone! / My sister Nora and I catch them in a jar. / Nora was ill that winter. / Every star gives one wish. / I always wished for her to get well. / Nora: I made my wish too. / She never told me what it was. / In spring, her bed was empty. / Under it I found her list of wishes. / Every single line had my name on it. / She never once wished for herself."
       - name: Logs
         if: always()
         run: |

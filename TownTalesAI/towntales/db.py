@@ -151,10 +151,12 @@ def _job(r: sqlite3.Row) -> dict:
 
 
 def create_job(type_: str, project_id: str | None = None, params: dict | None = None) -> dict:
-    jid, now = new_id(), time.time()
+    jid, now, params = new_id(), time.time(), dict(params or {})
+    if project_id and (p := get_project(project_id)):
+        params["animated"] = p["options"].get("image_style") == "stage"  # the apps show different steps for it
     with connect() as c:
         c.execute("INSERT INTO jobs(id,project_id,type,params,status,created,updated) VALUES(?,?,?,?,?,?,?)",
-                  (jid, project_id, type_, json.dumps(params or {}), "queued", now, now))
+                  (jid, project_id, type_, json.dumps(params), "queued", now, now))
     return get_job(jid)
 
 

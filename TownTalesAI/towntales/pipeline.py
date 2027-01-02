@@ -16,14 +16,15 @@ from typing import Callable
 
 import numpy as np
 
-from . import config, db, depth, images, render, sound, story, subtitles, tts
+from . import config, db, depth, images, render, script, sound, stage, story, subtitles, tts
 from .llm import LLM
 
 LEAD_IN, GAP, GAP_BEFORE_LAST, TAIL = 0.12, 0.26, 0.8, 1.7
+STAGE_GAP, TURN_GAP, CUT = 0.2, 0.75, 2.9   # the stage talks quicker, breathes at the turn, and cuts inside long shots
 MIN_SECONDS, MAX_SECONDS = 30.0, 60.0
 RENDER_KEYS = ("subtitles", "subtitle_color", "subtitle_size", "subtitle_position", "fog", "grain", "motion", "encoder", "video_quality")
 MIX_KEYS = ("music_mood", "music_volume", "sfx_volume", "music_file")
-OPTION_KEYS = ("voice", "voice_speed", "voice_pitch", "target_seconds", "image_quality", "image_style", *RENDER_KEYS, *MIX_KEYS)
+OPTION_KEYS = ("voice", "voice_speed", "voice_pitch", "target_seconds", "image_quality", "image_style", "tone", *RENDER_KEYS, *MIX_KEYS)
 
 
 def digest(*parts) -> str:
@@ -51,6 +52,40 @@ def style_of(doc: dict) -> str:
     return doc["options"].get("image_style", "film")  # projects made before styles existed are film
 
 
+def is_stage(doc: dict) -> bool:
+    return style_of(doc) == "stage"
+
+
+def longest(doc: dict) -> float:
+    """Sixty seconds, unless a longer length was asked for."""
+    t = doc["options"]["target_seconds"]
+    return MAX_SECONDS if t <= 60 else t * 1.2
+
+
+def person(doc: dict, pid: str) -> dict | None:
+    return next((p for p in doc["bible"]["people"] if p["id"] == pid), None)
+
+
+def voice_of(doc: dict, scene: dict) -> tuple[str, float, float]:
+    """Voice, speed and pitch for a line. On the stage every character has their own."""
+    o = doc["options"]
+    voice, speed, pitch = o["voice"], o["voice_speed"], o["voice_pitch"]
+    if voice == "auto":
+        voice, speed, pitch = ("storyteller", speed * 1.03, pitch + 1.5) if o.get("tone") == "heart" and is_stage(doc) else ("onyx_deep", speed * 0.92, pitch - 1)
+    who = (scene.get("shot") or {}).get("speaker", script.NARRATOR)
+    p = person(doc, who) if who != script.NARRATOR and is_stage(doc) else None
+    if p:
+        _, pace, tone = tts.CAST[p.get("kind", "man")]
+        lean = (int(digest(p["id"])[:4], 16) % 5 - 2) * 0.35  # two men in one story should not sound the same
+        voice, speed, pitch = f"cast_{p.get('kind', 'man')}", pace, tone + lean
+    return voice, round(speed, 3), round(pitch, 2)
+
+
+def shot_hash(doc: dict, scene: dict) -> str:
+    who = {a["id"] for a in scene["shot"]["cast"]}
+    return digest("stage", 1, scene["shot"], scene["camera"], [p["avatar"] for p in doc["bible"]["people"] if p["id"] in who], doc["seed"])
+
+
 def place_hash(doc: dict) -> str:
     return digest("place", images.place_prompt(doc["bible"], style_of(doc)), size_of(doc), doc["seed"], doc["bible"].get("seed", 0))
 
@@ -60,18 +95,27 @@ def person_hash(doc: dict, person: dict) -> str:
 
 
 def image_hash(doc: dict, scene: dict) -> str:
+    if is_stage(doc) != bool(scene.get("shot")):
+        return "other style"
+    if is_stage(doc):
+        return shot_hash(doc, scene)
     people = [person_hash(doc, p) for p in doc["bible"]["people"] if p["id"] in scene["people"]]
     return digest("image", images.scene_prompt(scene, doc["bible"], style_of(doc)), size_of(doc), scene["seed"], people,
                   place_hash(doc) if scene.get("shows_town", True) else "")
 
 
 def voice_hash(doc: dict, scene: dict, fit: float = 1.0) -> str:
-    o = doc["options"]
-    return digest("voice", scene["text"], o["voice"], o["voice_speed"], o["voice_pitch"], round(fit, 3))
+    return digest("voice", scene["text"], *voice_of(doc, scene), round(fit, 3))
 
 
 def video_hash(doc: dict) -> str:
     o = doc["options"]
+    if is_stage(doc) != bool(doc["scenes"][0].get("shot")):
+        return "other style"
+    if is_stage(doc):
+        keys = ("subtitles", "subtitle_color", "subtitle_size", "subtitle_position", "encoder", "video_quality", *MIX_KEYS)
+        return digest("film", [[s["id"], s["sfx"], voice_hash(doc, s), shot_hash(doc, s)] for s in doc["scenes"]], {k: o.get(k) for k in keys},
+                      doc["bible"]["mood"], doc["bible"].get("turn"), [p.get("color") for p in doc["bible"]["people"]], doc["seed"])
     return digest("video", [[s["id"], s["camera"], s["atmosphere"], s["sfx"], voice_hash(doc, s), image_hash(doc, s)] for s in doc["scenes"]],
                   {k: o.get(k) for k in (*RENDER_KEYS, *MIX_KEYS)}, doc["bible"]["mood"], doc["seed"])
 
@@ -84,6 +128,7 @@ def fresh(assets: dict, pid: str, key: str, hash_: str) -> bool:
 class Pipeline:
     # Share of the progress bar for each stage, close to measured time.
     WEIGHTS = {"story": 0.10, "voice": 0.06, "images": 0.56, "depth": 0.03, "sound": 0.03, "video": 0.22}
+    STAGE_WEIGHTS = {"story": 0.34, "voice": 0.12, "images": 0.04, "sound": 0.05, "video": 0.45}
 
     def __init__(self, job: dict, update: Callable[..., None], cancelled: Callable[[], bool]):
         self.job, self.update, self.cancelled = job, update, cancelled
@@ -93,6 +138,8 @@ class Pipeline:
             raise RuntimeError("This project was deleted.")
         self.dir = folder(self.pid)
         self.stages: list[str] = []
+        if is_stage(self.doc):
+            self.WEIGHTS = self.STAGE_WEIGHTS
         self.last = 0.0
 
     def report(self, stage: str, part: float, message: str) -> None:
@@ -111,16 +158,30 @@ class Pipeline:
         target = p.get("target", "video")
         if target == "scene":
             self.stages = ["images"]
-            self.draw(only=p["scene_id"])
+            if is_stage(self.doc):
+                self.sketch(only=p["scene_id"])
+            else:
+                self.draw(only=p["scene_id"])
             return
+        staged = is_stage(self.doc)
+        other_kind = bool(self.doc["scenes"]) and staged != bool(self.doc["scenes"][0].get("shot"))
+        if other_kind and not self.doc.get("draft_text") and not p.get("rewrite"):  # the style was switched: keep the words, plan the pictures again
+            self.doc["draft_text"] = script.as_text([{"who": (s.get("shot") or {}).get("speaker", script.NARRATOR) if staged else script.NARRATOR, "text": s["text"]} for s in self.doc["scenes"]])
         need_story = not self.doc["scenes"] or p.get("rewrite") or self.doc.get("draft_text")
         self.stages = (["story"] if need_story else []) + ({"story": [], "images": ["voice", "images"]}.get(
-            target, ["voice", "images", "depth", "sound", "video"]))
+            target, ["voice", "sound", "video"] if staged else ["voice", "images", "depth", "sound", "video"]))
         if need_story:
             self.write(fresh_story=bool(p.get("rewrite")))
         if target == "story":
             return
         plan = self.narrate()
+        if staged:
+            if target == "images":
+                self.sketch()
+                return
+            self.sound(plan)
+            self.film(plan)
+            return
         self.draw()
         if target == "images":
             return
@@ -133,6 +194,9 @@ class Pipeline:
         doc, model = self.doc, db.get_settings()["story_model"]
         self.report("story", 0, "Waking the story writer")
         seed = random.randrange(1, 2**30) if fresh_story else doc["seed"]
+        if is_stage(doc):
+            self.write_script(model, seed, "" if fresh_story else doc.get("draft_text") or "")
+            return
         own = story.clean(doc.get("draft_text") or "") if not fresh_story else ""
         with LLM(model, self.cancelled) as llm:
             if own:
@@ -148,9 +212,33 @@ class Pipeline:
         self.doc = db.save_project(self.pid, doc)
         self.report("story", 1, "Story ready")
 
+    def write_script(self, model: str, seed: int, own: str) -> None:
+        doc, tone, target = self.doc, self.doc["options"].get("tone", "heart"), self.doc["options"]["target_seconds"]
+        with LLM(model, self.cancelled) as llm:
+            tell = lambda f, m: self.report("story", 0.45 * f, m)  # noqa: E731
+            if own.strip():
+                lines = script.parse(own)
+                s = {"title": doc["title"] or "Untitled story", "premise": doc["premise"], "lines": lines, "turn": round(len(lines) * (0.45 if tone == "heart" else 0.9))}
+            else:
+                s = (script.write_tale if tone == "heart" else script.write_creepy)(llm, doc["topic"], target, seed, tell)
+            board = script.board(llm, s["title"], s["lines"], s["turn"], tone, seed, lambda f, m: self.report("story", 0.45 + 0.55 * f, m))
+        if not own.strip():
+            db.remember_idea(s["title"], s["premise"])
+        doc.update(title=s["title"], premise=s["premise"], draft_text="", seed=seed, **board)
+        self.doc = db.save_project(self.pid, doc)
+        self.report("story", 1, "Story ready")
+
     def narrate(self) -> dict:
         """Speaks every scene, nudging the pace once if the total misses 30 to 60 seconds."""
-        scenes, o = self.doc["scenes"], self.doc["options"]
+        scenes, staged, most = self.doc["scenes"], is_stage(self.doc), longest(self.doc)
+        turn = next((i for i, s in enumerate(scenes) if s["id"] == (self.doc["bible"] or {}).get("turn")), -1) if staged else -1
+
+        def gap_after(i: int) -> float:
+            if i == len(scenes) - 1:
+                return TAIL
+            if i == len(scenes) - 2:
+                return GAP_BEFORE_LAST
+            return GAP if not staged else TURN_GAP if i + 1 == turn else STAGE_GAP
         basis = digest([voice_hash(self.doc, s) for s in scenes])
         before = (db.get_assets(self.pid).get("plan") or {"meta": {}})["meta"]
         fit = before["fit"] if before.get("basis") == basis else 1.0
@@ -165,15 +253,15 @@ class Pipeline:
                     audio, _ = sound.read_wav(self.dir / file)
                     words = assets[key]["meta"]["words"]
                 else:
-                    audio, words = tts.synthesize(s["text"], o["voice"], o["voice_speed"] * fit, o["voice_pitch"])
+                    audio, words = tts.synthesize(s["text"], (v := voice_of(self.doc, s))[0], v[1] * fit, v[2])
                     sound.write_wav(self.dir / file, audio, tts.RATE)
                     db.set_asset(self.pid, key, file, h, {"words": words, "seconds": len(audio) / tts.RATE})
                 clips.append((audio, words))
             spoken = sum(len(a) for a, _ in clips) / tts.RATE
-            pauses = LEAD_IN + TAIL + GAP * max(0, len(scenes) - 2) + (GAP_BEFORE_LAST if len(scenes) > 1 else 0)
+            pauses = LEAD_IN + sum(gap_after(i) for i in range(len(scenes)))
             total = spoken + pauses
-            if total > MAX_SECONDS and fit < 1.2:
-                fit = min(1.2, fit * spoken / (MAX_SECONDS - 0.7 - pauses))
+            if total > most and fit < 1.2:
+                fit = min(1.2, fit * spoken / max(5, most - 0.7 - pauses))
             elif total < MIN_SECONDS and fit > 0.85:
                 fit = max(0.85, fit * spoken / (MIN_SECONDS + 0.5 - pauses))
             else:
@@ -183,13 +271,13 @@ class Pipeline:
         t, plan = LEAD_IN, {"scenes": [], "words": [], "fit": fit, "basis": basis}
         for i, (audio, words) in enumerate(clips):
             length = len(audio) / tts.RATE
-            gap = TAIL if i == len(clips) - 1 else GAP_BEFORE_LAST if i == len(clips) - 2 else GAP
-            gap += breath
+            gap = gap_after(i) + breath
             start = 0.0 if i == 0 else plan["scenes"][-1]["end"]
             # The next picture arrives during the pause, just ahead of its first word.
-            end = t + length + (gap if i == len(clips) - 1 else gap - 0.12)
+            end = t + length + (gap if i == len(clips) - 1 else max(0.05, gap - 0.12))
             plan["scenes"].append({"id": scenes[i]["id"], "start": round(start, 3), "end": round(end, 3), "voice": round(t, 3)})
-            plan["words"] += [{"w": w["w"], "s": round(w["s"] + t, 3), "e": round(w["e"] + t, 3)} for w in words]
+            plan["words"] += [{"w": w["w"], "s": round(w["s"] + t, 3), "e": round(w["e"] + t, 3),
+                               **({"who": scenes[i]["shot"]["speaker"]} if staged else {})} for w in words]
             t += length + gap
         plan["seconds"] = round(round(t * config.FPS) / config.FPS, 4)
         plan["scenes"][-1]["end"] = plan["seconds"]
@@ -198,6 +286,88 @@ class Pipeline:
         db.set_asset(self.pid, "plan", "captions.srt", digest(plan), plan)
         self.report("voice", 1, f"Narration is {plan['seconds']:.0f} seconds")
         return plan
+
+    # --- the animated stage ---
+    def film_script(self, plan: dict | None = None) -> dict:
+        """What the stage needs to play the story. Without a plan, every scene simply lasts three seconds."""
+        doc, o = self.doc, self.doc["options"]
+        plan = plan or {"scenes": [{"id": s["id"], "start": i * 3.0, "end": i * 3 + 3.0} for i, s in enumerate(doc["scenes"])], "words": [], "seconds": len(doc["scenes"]) * 3.0}
+        shots = []
+        for s, p in zip(doc["scenes"], plan["scenes"]):
+            base = {**s["shot"], "id": s["id"], "text": s["text"], "camera": s["camera"], "t0": p["start"], "t1": p["end"]}
+            length, hold = p["end"] - p["start"], any(a["action"] in ("lie", "sleep") for a in s["shot"]["cast"])
+            if length > CUT and not hold and s["camera"] not in ("orbit", "pull_out"):  # a second angle on the same moment
+                inside = [w["s"] for w in plan["words"] if p["start"] + 1.1 < w["s"] < p["end"] - 1.1]
+                middle = min(inside, key=lambda x: abs(x - p["start"] - length * 0.52), default=p["start"] + length / 2)
+                other = {"wide": "medium", "medium": "close", "close": "medium", "push_in": "medium", "over_shoulder": "close", "low": "close", "high": "medium", "detail": "medium", "behind": "close"}[s["camera"]]
+                if not s["shot"]["cast"]:
+                    other = "detail" if s["shot"]["feature"] != "none" and s["camera"] != "detail" else "low"
+                shots += [{**base, "start": p["start"], "end": middle - 0.03}, {**base, "start": middle - 0.03, "end": p["end"], "camera": other, "label": ""}]
+            else:
+                shots.append({**base, "start": p["start"], "end": p["end"]})
+        return {"people": [{"id": p["id"], "look": p["avatar"], "color": p.get("color")} for p in doc["bible"]["people"]], "shots": shots, "words": plan["words"], "seconds": plan["seconds"],
+                "seed": doc["seed"] % 100000, "subtitles": {"on": o["subtitles"], "size": o["subtitle_size"], "y": o["subtitle_position"], "color": o["subtitle_color"]}}
+
+    def _stills(self, play: dict, only: str | None = None) -> dict:
+        """One picture per scene for the apps, taken where its action has landed."""
+        assets, out = db.get_assets(self.pid), {}
+        for s in self.doc["scenes"]:
+            if only in (None, s["id"]) and not fresh(assets, self.pid, f"image:{s['id']}", shot_hash(self.doc, s)):
+                shot = next(x for x in play["shots"] if x["id"] == s["id"])
+                out[s["id"]] = (shot["start"] + min(0.9, (shot["end"] - shot["start"]) * 0.7), self.dir / f"image_{s['id']}.jpg")
+        return out
+
+    def _store_stills(self, stills: dict) -> None:
+        for s in self.doc["scenes"]:
+            if s["id"] in stills:
+                db.set_asset(self.pid, f"image:{s['id']}", f"image_{s['id']}.jpg", shot_hash(self.doc, s), {"width": 540, "height": 960})
+
+    def sketch(self, only: str | None = None) -> None:
+        play = self.film_script()
+        stills = self._stills(play, only)
+        if stills:
+            stage.run(play, stills, lambda f, m: self.report("images", f, m), self.cancelled, size=(540, 960))
+            self._store_stills(stills)
+        self.report("images", 1, "Scenes ready")
+
+    def film(self, plan: dict) -> None:
+        o, play = self.doc["options"], self.film_script(plan)
+        h, stills = video_hash(self.doc), self._stills(play)
+        if stills:
+            stage.run(play, stills, lambda f, m: self.report("video", f * 0.04, m), self.cancelled, size=(540, 960))
+            self._store_stills(stills)
+        poster = self.dir / "poster.jpg"
+        stage.run(play, {"poster": (min(1.0, plan["seconds"] / 2), poster)}, lambda f, m: self.report("video", 0.04 + f * 0.94, m), self.cancelled,
+                  self.dir / "mix.wav", self.dir / "video.mp4", o["encoder"], o["video_quality"])
+        self._finish(h)
+
+    def _finish(self, h: str) -> None:
+        info = render.probe(self.dir / "video.mp4")
+        if (info["width"], info["height"]) != (config.WIDTH, config.HEIGHT) or not info["has_audio"]:
+            raise RuntimeError(f"The finished video failed its check: {info}")
+        db.set_asset(self.pid, "video", "video.mp4", h, {**info, "bytes": (self.dir / "video.mp4").stat().st_size})
+        self.report("video", 1, "Video ready")
+
+    def _stage_cues(self, plan: dict) -> tuple[list, float | None]:
+        """Sounds that follow what is seen, and the moment the music turns."""
+        cues, turn, last_place = [], None, None
+        for i, (s, p) in enumerate(zip(self.doc["scenes"], plan["scenes"])):
+            shot, t = s["shot"], p["start"]
+            acts = {a["action"] for a in shot["cast"]}
+            if s["id"] == self.doc["bible"].get("turn"):
+                turn = t - 0.35
+            if s["sfx"] != "none":
+                cues.append((t + 0.15, s["sfx"]))
+            if "run_hug" in acts or "hug" in acts:
+                cues.append((t + (0.45 if "run_hug" in acts else 0.05), "chime"))
+            elif acts & {"jump", "fall"} and s["sfx"] == "none":
+                cues.append((t + 0.1, "boing"))
+            if shot.get("label") or shot["effect"] in ("surprise", "question"):
+                cues.append((t + 0.02, "pop"))
+            if i and (shot["place"] != last_place or acts & {"run", "cartwheel", "run_hug"}):
+                cues.append((t + 0.04, "whoosh"))
+            last_place = shot["place"]
+        return cues, turn
 
     def draw(self, only: str | None = None) -> None:
         doc, size = self.doc, size_of(self.doc)
@@ -244,13 +414,13 @@ class Pipeline:
         self.report("sound", 0, "Scoring and mixing")
         doc, o = self.doc, self.doc["options"]
         twist = plan["scenes"][-1]["start"] if len(plan["scenes"]) > 1 else plan["seconds"] * 0.8
-        cues = [(0.0, "boom")]
-        for i, (s, p) in enumerate(zip(doc["scenes"], plan["scenes"])):
+        cues, turn = self._stage_cues(plan) if is_stage(doc) else ([(0.0, "boom")], None)
+        for i, (s, p) in [] if is_stage(doc) else enumerate(zip(doc["scenes"], plan["scenes"])):
             if s["sfx"] != "none" and not (i == 0 and s["sfx"] == "boom"):
                 cues.append((p["start"] + (0.35 if i == 0 else 0.1), s["sfx"]))
             elif i and s["sfx"] == "none" and i % 2:
                 cues.append((p["start"] + render.FADE / 2, "whoosh"))
-        if len(plan["scenes"]) > 1:
+        if len(plan["scenes"]) > 1 and not (is_stage(doc) and doc["bible"]["mood"] == "playful"):
             cues += [(twist - 0.35, "riser"), (twist + 0.1, "boom")]
         music = None
         if o.get("music_file"):
@@ -259,7 +429,7 @@ class Pipeline:
                 raise RuntimeError(f"The music file {music.name} is missing from {config.MUSIC}.")
         mood = doc["bible"]["mood"] if o["music_mood"] == "auto" else o["music_mood"]
         sound.mix([(p["voice"], c) for p, c in zip(plan["scenes"], self.clips)], cues, plan["seconds"], twist, mood, music,
-                  o["music_volume"], o["sfx_volume"], doc["seed"], self.dir / "mix.wav")
+                  o["music_volume"], o["sfx_volume"], doc["seed"], self.dir / "mix.wav", turn)
         self.report("sound", 1, "Sound mixed")
 
     def render(self, plan: dict) -> None:
@@ -271,12 +441,8 @@ class Pipeline:
         r = render.Renderer(shots, caps, plan["seconds"], o["fog"], o["grain"], o["motion"])
         r.run(self.dir / "mix.wav", self.dir / "video.mp4", o["encoder"], o["video_quality"],
               lambda f, m: self.report("video", f * 0.98, m), self.cancelled, max(2, (os.cpu_count() or 4)))
-        info = render.probe(self.dir / "video.mp4")
-        if (info["width"], info["height"]) != (config.WIDTH, config.HEIGHT) or not info["has_audio"]:
-            raise RuntimeError(f"The finished video failed its check: {info}")
         depth.imwrite(self.dir / "poster.jpg", r.frame(min(r.total - 1, 24)), (1, 88))
-        db.set_asset(self.pid, "video", "video.mp4", h, {**info, "bytes": (self.dir / "video.mp4").stat().st_size})
-        self.report("video", 1, "Video ready")
+        self._finish(h)
 
 
 def public_view(doc: dict) -> dict:

@@ -154,11 +154,69 @@ def _sfx(name: str, rng: np.random.Generator) -> tuple[np.ndarray, float]:
         am = 0.5 + 0.5 * np.interp(x, np.linspace(0, 1.8, 90), rng.uniform(0, 1, 90))
         y = (_noise(len(x), rng, 1100, 1500) + 0.6 * _noise(len(x), rng, 2600, 3300)) * am * _env(len(x), 0.3, 0.5)
         return _reverb(_norm(y), rng, 2, 4000, 0.35) * 0.55, 0.0
+    if name == "pop":
+        x = t(0.16)
+        return np.sin(2 * np.pi * np.cumsum(320 + 900 * (x / 0.16) ** 0.6) / SR) * np.exp(-x * 24) * _env(len(x), 0.004, 0.03), 0.0
+    if name in ("ding", "chime", "magic"):
+        notes = {"ding": [(0, 1568)], "chime": [(0, 1047), (0.09, 1319), (0.18, 1568), (0.27, 2093)], "magic": [(i * 0.055, 1175 * 2 ** (s / 12)) for i, s in enumerate([0, 2, 4, 7, 9, 12, 14, 16, 19])]}[name]
+        out = np.zeros(int(2.4 * SR))
+        for at, f in notes:
+            x = t(1.8)
+            b = (np.sin(2 * np.pi * f * x) + 0.3 * np.sin(2 * np.pi * f * 2.76 * x) * np.exp(-x * 6)) * np.exp(-x * (3.4 if name != "magic" else 6)) * _env(len(x), 0.003, 0.2)
+            i = int(at * SR)
+            out[i:i + len(b)] += b[:len(out) - i]
+        return _reverb(_norm(out), rng, 1.6, 8000, 0.25), 0.0
+    if name == "boing":
+        x = t(0.8)
+        f = 210 + 90 * np.sin(2 * np.pi * (13 - 6 * x) * x) * np.exp(-x * 3) + 120 * x
+        y = np.sin(2 * np.pi * np.cumsum(f) / SR)
+        return np.tanh(1.6 * (y + 0.4 * np.sin(4 * np.pi * np.cumsum(f) / SR))) * np.exp(-x * 4.5), 0.0
+    if name == "applause":
+        out = np.zeros(int(2.4 * SR))
+        for at in np.sort(rng.uniform(0, 2.1, 230)):
+            x = t(0.03)
+            i = int(at * SR)
+            out[i:i + len(x)] += rng.standard_normal(len(x)) * np.exp(-x * 190) * rng.uniform(0.3, 1)
+        return _reverb(_norm(_filt(out, "band", [700, 4200]) * _env(len(out), 0.25, 0.9)), rng, 1.0, 5000, 0.3), 0.0
+    if name == "phone_ring":
+        x = t(1.9)
+        gate = ((x % 0.95) < 0.62).astype(float)
+        y = np.sign(np.sin(2 * np.pi * 21 * x)) * 0.5 + 0.5
+        y = (np.sin(2 * np.pi * 1180 * x) + np.sin(2 * np.pi * 1480 * x)) * (0.35 + 0.65 * _filt(y, "low", 300, 1)) * _filt(gate, "low", 60, 1)
+        return _reverb(_norm(y), rng, 0.8, 5000, 0.2), 0.0
+    if name in ("bark", "meow"):
+        if name == "bark":
+            out = np.zeros(int(0.9 * SR))
+            for at in (0, 0.34):
+                x = t(0.19)
+                f = 480 - 260 * (x / 0.19) + 160 * np.sin(np.pi * x / 0.19)
+                saw = 2 * (np.cumsum(f) / SR % 1) - 1
+                b = (_filt(saw, "band", [450, 1900]) + 0.25 * _noise(len(x), rng, 600, 3000)) * np.sin(np.pi * x / 0.19) ** 0.6
+                i = int(at * SR)
+                out[i:i + len(b)] += b
+            return _reverb(_norm(out), rng, 0.7, 4000, 0.15), 0.0
+        x = t(0.85)
+        u = x / 0.85
+        saw = 2 * (np.cumsum(560 + 330 * np.sin(np.pi * u ** 0.7)) / SR % 1) - 1
+        y = _filt(saw, "band", [700, 1500]) * (1 - u) + _filt(saw, "band", [1300, 2900]) * u
+        return _reverb(_norm(y * np.sin(np.pi * u) ** 0.7), rng, 0.7, 5000, 0.15), 0.0
+    if name == "splash":
+        x = t(1.1)
+        return _reverb(_norm(_noise(len(x), rng, 500, 6500) * np.exp(-x * 5) + 0.7 * _noise(len(x), rng, 120, 700) * np.exp(-x * 9)), rng, 1.0, 5000, 0.25), 0.0
+    if name == "tick":
+        out = np.zeros(int(2.2 * SR))
+        for k in range(4):
+            x = t(0.04)
+            b = (np.sin(2 * np.pi * (2300 if k % 2 else 1800) * x) + 0.5 * rng.standard_normal(len(x))) * np.exp(-x * 170)
+            i = int(k * 0.5 * SR)
+            out[i:i + len(b)] += b
+        return _reverb(_norm(out), rng, 0.6, 6000, 0.2), 0.0
     return np.zeros((1, 2)), 0.0
 
 
 LEVELS = {"boom": 1.0, "riser": 0.75, "whoosh": 0.6, "heartbeat": 0.95, "door_creak": 0.5, "knock": 0.9, "footsteps": 0.55, "bell": 0.7,
-          "whisper": 0.7, "static": 0.4, "wind_gust": 0.6, "drip": 0.6, "thunder": 1.0, "scrape": 0.5}
+          "whisper": 0.7, "static": 0.4, "wind_gust": 0.6, "drip": 0.6, "thunder": 1.0, "scrape": 0.5,
+          "pop": 0.5, "ding": 0.35, "chime": 0.42, "magic": 0.4, "boing": 0.45, "applause": 0.5, "phone_ring": 0.45, "bark": 0.6, "meow": 0.45, "splash": 0.55, "tick": 0.5}
 
 
 def sfx(name: str, rng: np.random.Generator) -> tuple[np.ndarray, float]:
@@ -247,6 +305,75 @@ def score(mood: str, seconds: float, twist_at: float, seed: int) -> np.ndarray:
     return _norm(out, 0.8)
 
 
+def playful(seconds: float, turn_at: float, twist_at: float, seed: int) -> np.ndarray:
+    """A bouncy plucked tune that stops at the turn, then a slow piano over warm strings to the end."""
+    rng = np.random.default_rng(seed)
+    n = int(seconds * SR)
+    key = float(rng.choice([130.81, 146.83, 155.56, 174.61]))
+    hz = lambda semis: key * 2 ** (semis / 12)  # noqa: E731
+    dry, wet = np.zeros((n, 2)), np.zeros(n)
+
+    def put(buf, at, y, gain, pan=0.0):
+        i = int(at * SR)
+        m = min(len(y), n - i)
+        if i < 0 or m <= 0:
+            return
+        if buf.ndim == 1:
+            buf[i:i + m] += y[:m] * gain
+        else:
+            buf[i:i + m, 0] += y[:m] * gain * (1 - pan) / 1.4
+            buf[i:i + m, 1] += y[:m] * gain * (1 + pan) / 1.4
+
+    def pluck(f, length=0.5):
+        x = np.arange(int(length * SR)) / SR
+        y = sum(np.sin(2 * np.pi * f * k * x) * np.exp(-x * (7 + 5 * k)) / k ** 1.3 for k in range(1, 6))
+        y[:48] *= np.linspace(0, 1, 48)
+        return y
+
+    def bell(f, length=1.2):
+        x = np.arange(int(length * SR)) / SR
+        return (np.sin(2 * np.pi * f * x) + 0.35 * np.sin(2 * np.pi * f * 4 * x) * np.exp(-x * 9)) * np.exp(-x * 4.2)
+    chords = [[0, 4, 7], [9, 12, 16], [5, 9, 12], [7, 11, 14]]
+    beat = 60 / 116
+    riff = [rng.choice([0, 1, 2, 2], 8) for _ in range(2)]
+    t, b = 0.0, 0
+    while t < turn_at - 0.15:
+        c = chords[(b // 4) % 4]
+        put(dry, t, pluck(hz(c[0] - 12), 0.45), 0.5)
+        for k in (1, 2):
+            put(dry, t + beat / 2, pluck(hz(c[k]), 0.3), 0.17, 0.3 * (2 * k - 3))
+        r = riff[(b // 8) % 2][b % 8]
+        put(dry, t, bell(hz(c[r] + 12), 0.9), 0.15, -0.25)
+        if rng.random() < 0.55:
+            put(dry, t + beat / 2, bell(hz(c[(r + 1) % 3] + 12), 0.7), 0.1, 0.25)
+        x = np.arange(int(0.09 * SR)) / SR
+        put(dry, t + beat / 2, _filt(rng.standard_normal(len(x)), "high", 6000) * np.exp(-x * 70), 0.05)
+        if b % 2:
+            put(dry, t, _filt(rng.standard_normal(len(x)), "band", [1200, 3200]) * np.exp(-x * 45), 0.13)
+        else:
+            put(dry, t, np.sin(2 * np.pi * (58 + 60 * np.exp(-x * 50)) * x) * np.exp(-x * 26), 0.42)
+        t, b = t + beat, b + 1
+    # The turn: a short breath of silence, then the same chords, slowly and in the relative minor.
+    slow = [[-3, 0, 4, 9], [5, 9, 12, 17], [0, 4, 7, 16], [7, 11, 14, 19]]
+    t, b, span = turn_at + 0.35, 0, 3.3
+    while t < seconds - 0.4:
+        c = slow[b % 4]
+        for k, semis in enumerate(c):
+            put(wet, t + k * span / 8, _piano(hz(semis + (0 if k else -12)), rng, 4.0, 0.42), 0.17 if k else 0.24)
+        if t > twist_at - 0.3 or b % 2:
+            put(wet, t + span * 0.6, _piano(hz(c[rng.integers(1, 4)] + 12), rng, 3.5, 0.35), 0.13)
+        m = min(n - int(t * SR), int((span + 1.6) * SR))
+        if m > SR // 2:
+            xx = np.arange(m) / SR
+            pad = sum(_filt(2 * ((hz(s) * (1 + d) * xx) % 1) - 1, "low", 900) for s in c[:3] for d in (-0.003, 0.004))
+            i = int(t * SR)
+            lift = 0.02 + 0.03 * min(1, max(0, t - turn_at) / max(1, twist_at - turn_at))
+            dry[i:i + m] += (pad * _env(m, 1.3, 1.5))[:, None] * lift
+        t, b = t + span, b + 1
+    out = dry * 0.9 + _reverb(dry.mean(1), rng, 1.2, 5000, 0.9) * 0.25 + _reverb(wet, rng, 3.2, 3600, 0.35) * 1.5
+    return _norm(out * _env(n, 0.02, 1.6)[:, None], 0.8)
+
+
 def load_track(path: Path, seconds: float) -> np.ndarray:
     from .render import ffmpeg
     r = subprocess.run([ffmpeg(), "-v", "error", "-stream_loop", "-1", "-i", str(path), "-t", f"{seconds:.3f}",
@@ -275,7 +402,7 @@ def read_wav(path: Path) -> tuple[np.ndarray, int]:
 
 
 def mix(voices: list[tuple[float, np.ndarray]], cues: list[tuple[float, str]], seconds: float, twist_at: float,
-        mood: str, music_file: Path | None, music_volume: float, sfx_volume: float, seed: int, out: Path) -> None:
+        mood: str, music_file: Path | None, music_volume: float, sfx_volume: float, seed: int, out: Path, turn_at: float | None = None) -> None:
     """Place narration, effects and score, duck the score under the voice, master to -14 LUFS."""
     n = int(seconds * SR)
     rng = np.random.default_rng(seed + 7)
@@ -302,7 +429,12 @@ def mix(voices: list[tuple[float, np.ndarray]], cues: list[tuple[float, str]], s
         if m > 0:
             fx[i:i + m] += y[:m]
 
-    bed = load_track(music_file, seconds) if music_file else score(mood, seconds, twist_at, seed)
+    if music_file:
+        bed = load_track(music_file, seconds)
+    elif mood == "playful":
+        bed = playful(seconds, seconds * 0.45 if turn_at is None else turn_at, twist_at, seed)
+    else:
+        bed = score(mood, seconds, twist_at, seed)
     talk = np.sqrt(np.maximum(0, _filt(voice ** 2, "low", 3, 1)))
     duck = 1 - 0.55 * np.clip(talk / 0.09, 0, 1)
     master = wet + bed * duck[:, None] * 0.42 * music_volume + fx * (0.6 + 0.4 * duck)[:, None] * 0.34 * sfx_volume

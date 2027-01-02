@@ -16,6 +16,7 @@ const pc = async (path, method = 'GET', body) => (await fetch(PC + '/api' + path
 
 const browser = await pw.chromium.launch({ args: process.env.CHROME_ARGS?.split(' ') ?? [] })
 const done = (await pc('/projects')).find((p) => p.video && !p.job)
+if (done) done.stage = !!(await pc(`/projects/${done.id}`)).scenes[0].shot
 if (!done) { console.log('No finished video to test with.'); process.exit(2) }
 
 async function phone(width) {
@@ -85,7 +86,7 @@ for (const width of [360, 390, 430]) {
   if (width === 390) {
     const before = await pc(`/projects/${done.id}`)
     await page.locator('.scene').nth(1).tap()
-    const field = page.getByRole('dialog').getByLabel('Narration')
+    const field = page.getByRole('dialog').getByLabel(done.stage ? 'Line' : 'Narration', { exact: true })
     await field.fill(before.scenes[1].text + ' Nobody asked.')
     await page.getByRole('dialog').getByText('Saved').waitFor()
     await page.waitForTimeout(1200)

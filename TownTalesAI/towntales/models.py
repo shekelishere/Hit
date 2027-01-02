@@ -34,7 +34,7 @@ class ModelFile:
     local: str
     size: int
     license: str
-    group: str  # "core", or the story model id it belongs to
+    group: str  # "core", "stills", or the story model id it belongs to
 
     @property
     def path(self) -> Path:
@@ -50,15 +50,16 @@ class ModelFile:
 
 
 KOKORO = "onnx-community/Kokoro-82M-v1.0-ONNX-timestamped"
-VOICE_FILES = ["am_onyx", "am_michael", "am_fenrir", "bm_george", "bm_lewis", "bm_daniel", "af_nicole", "bf_emma"]
+VOICE_FILES = ["am_onyx", "am_michael", "am_fenrir", "bm_george", "bm_lewis", "bm_daniel", "af_nicole", "bf_emma",
+               "am_puck", "am_liam", "am_eric", "af_heart", "af_bella", "af_sky", "bf_isabella", "bm_fable"]
 
 FILES: list[ModelFile] = [
     ModelFile("image", "Image model (FLUX.2 klein 4B)", "unsloth/FLUX.2-klein-4B-GGUF",
-              "flux-2-klein-4b-Q4_K_M.gguf", "flux-2-klein-4b-Q4_K_M.gguf", 2_604_300_000, "Apache-2.0", "core"),
+              "flux-2-klein-4b-Q4_K_M.gguf", "flux-2-klein-4b-Q4_K_M.gguf", 2_604_300_000, "Apache-2.0", "stills"),
     ModelFile("image_text", "Image prompt reader (Qwen3 4B)", "unsloth/Qwen3-4B-GGUF",
-              "Qwen3-4B-Q4_K_M.gguf", "Qwen3-4B-Q4_K_M.gguf", 2_497_300_000, "Apache-2.0", "core"),
+              "Qwen3-4B-Q4_K_M.gguf", "Qwen3-4B-Q4_K_M.gguf", 2_497_300_000, "Apache-2.0", "qwen3-4b"),
     ModelFile("image_vae", "Image decoder (FLUX.2 VAE)", "Comfy-Org/Flux-2-Klein-4B",
-              "split_files/vae/flux2-vae.safetensors", "flux2-vae.safetensors", 336_211_292, "Apache-2.0", "core"),
+              "split_files/vae/flux2-vae.safetensors", "flux2-vae.safetensors", 336_211_292, "Apache-2.0", "stills"),
     ModelFile("tts", "Narrator (Kokoro 82M)", KOKORO, "onnx/model.onnx", "kokoro/model.onnx",
               325_500_000, "Apache-2.0", "core"),
     *[ModelFile(f"voice_{v}", f"Voice {v}", KOKORO, f"voices/{v}.bin", f"kokoro/voices/{v}.bin",
@@ -66,7 +67,7 @@ FILES: list[ModelFile] = [
     ModelFile("g2p", "Pronunciation tagger (spaCy English)", "spacy/en_core_web_sm",
               "en_core_web_sm-any-py3-none-any.whl", "en_core_web_sm.whl", 12_800_000, "MIT", "core"),
     ModelFile("depth", "Depth for camera parallax (Depth Anything V2 Small)", "onnx-community/depth-anything-v2-small",
-              "onnx/model.onnx", "depth/model.onnx", 99_100_000, "Apache-2.0", "core"),
+              "onnx/model.onnx", "depth/model.onnx", 99_100_000, "Apache-2.0", "stills"),
     ModelFile("story", "Story writer (Qwen3.5 9B)", "unsloth/Qwen3.5-9B-GGUF",
               "Qwen3.5-9B-Q4_K_M.gguf", "Qwen3.5-9B-Q4_K_M.gguf", 5_680_522_464, "Apache-2.0", "qwen3.5-9b"),
 ]
@@ -74,7 +75,7 @@ BY_KEY = {f.key: f for f in FILES}
 
 STORY_MODELS = {
     "qwen3.5-9b": {"label": "Qwen3.5 9B, better stories (5.7 GB)", "file": "story"},
-    "qwen3-4b": {"label": "Qwen3 4B, no extra download", "file": "image_text"},
+    "qwen3-4b": {"label": "Qwen3 4B, smaller and quicker (2.5 GB)", "file": "image_text"},
 }
 
 
@@ -82,12 +83,19 @@ class DownloadError(RuntimeError):
     pass
 
 
-def wanted(story_model: str) -> list[ModelFile]:
-    return [f for f in FILES if f.group in ("core", story_model)]
+def wants_stills() -> bool:
+    from . import db
+    return db.get_settings()["image_style"] != "stage"
 
 
-def missing(story_model: str) -> list[ModelFile]:
-    return [f for f in wanted(story_model) if not f.present()]
+def wanted(story_model: str, stills: bool | None = None) -> list[ModelFile]:
+    """The animated stage needs no picture models, so those are only fetched for the still-picture styles."""
+    groups = {"core", story_model} | ({"stills", "qwen3-4b"} if (wants_stills() if stills is None else stills) else set())
+    return [f for f in FILES if f.group in groups]
+
+
+def missing(story_model: str, stills: bool | None = None) -> list[ModelFile]:
+    return [f for f in wanted(story_model, stills) if not f.present()]
 
 
 def free_bytes() -> int:
@@ -225,7 +233,7 @@ def main() -> int:
     if a.command == "status":
         for f in wanted(story):
             print(f"  [{'ok' if f.present() else '--'}] {f.label} ({gb(f.size)}, {f.license})")
-        for name in ("sd", "llama"):
+        for name in engines.needed():
             print(f"  [{'ok' if engines.find(name) else '--'}] {engines.ENGINES[name]['label']}")
         return 0
     try:
