@@ -69,7 +69,7 @@ def main() -> int:
     print(json.dumps({"title": p["title"], "info": info, "lufs": lufs, "stages": seen, "took": round(time.time() - t0)}, indent=1))
     print("\n".join(s["text"] for s in p["scenes"]))
     checks = {"size": (info["width"], info["height"]) == (1080, 1920), "fps": info["fps"] == 30, "h264": info["codec"] == "h264", "audio": info["has_audio"],
-              "length": 29 <= info["duration"] <= 60.5, "loudness": -17 < lufs < -12, "opening": p["scenes"][0]["text"].lower().startswith("in this town"),
+              "length": 29.9 <= info["duration"] <= 60.5, "loudness": -17 < lufs < -12, "opening": p["scenes"][0]["text"].lower().startswith("in this town"),
               "pictures": all(s["image"] and not s["image_stale"] for s in p["scenes"]), "fresh": not p["video"]["stale"],
               "stages": seen[-5:] == ["voice", "images", "depth", "sound", "video"] or len(seen) >= 4}
     print(checks)

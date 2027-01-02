@@ -178,10 +178,13 @@ class Pipeline:
                 fit = max(0.85, fit * spoken / (MIN_SECONDS + 0.5 - pauses))
             else:
                 break
+        # A story still just short of the minimum gets longer pauses, up to half a second each.
+        breath = min(0.5, max(0.0, MIN_SECONDS + 0.1 - total) / len(clips))
         t, plan = LEAD_IN, {"scenes": [], "words": [], "fit": fit, "basis": basis}
         for i, (audio, words) in enumerate(clips):
             length = len(audio) / tts.RATE
             gap = TAIL if i == len(clips) - 1 else GAP_BEFORE_LAST if i == len(clips) - 2 else GAP
+            gap += breath
             start = 0.0 if i == 0 else plan["scenes"][-1]["end"]
             # The next picture arrives during the pause, just ahead of its first word.
             end = t + length + (gap if i == len(clips) - 1 else gap - 0.12)

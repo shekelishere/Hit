@@ -229,3 +229,20 @@ def test_worker_loads_its_libraries_while_watching_and_ends_with_the_server():
 
 def test_weather_does_not_change_between_shots():
     assert story.steady_weather(["heavy_fog", "rain", "snow", "rain", "dust", "heavy_fog"]) == ["fog", "rain", "rain", "rain", "dust", "heavy_fog"]
+
+
+@pytest.mark.parametrize("spoken,low,high", [(25.4, 30, 31), (40, 42, 46), (52, 54, 60)])
+def test_short_stories_are_stretched_to_thirty_seconds(monkeypatch, spoken, low, high):
+    from towntales import tts
+    monkeypatch.setattr(tts, "synthesize", lambda text, *a: (np.zeros(int(spoken / 6 * tts.RATE), np.float32), [{"w": "x", "s": 0.0, "e": 0.3}]))
+    db.init()
+    doc = pipeline.new_doc()
+    doc["scenes"] = [{"id": f"{n:012x}", "text": f"Line {n}."} for n in range(6)]
+    pid = db.create_project(doc) if hasattr(db, "create_project") else db.new_project(doc)
+    job = {"project_id": pid, "params": {}}
+    p = pipeline.Pipeline(job, lambda **k: None, lambda: False)
+    p.stages = ["voice"]
+    plan = p.narrate()
+    assert low <= plan["seconds"] <= high
+    ends = [s["end"] for s in plan["scenes"]]
+    assert ends == sorted(ends) and ends[-1] == plan["seconds"]
