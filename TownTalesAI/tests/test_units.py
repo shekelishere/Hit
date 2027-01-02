@@ -225,3 +225,7 @@ def test_worker_loads_its_libraries_while_watching_and_ends_with_the_server():
     started = time.time()
     r = subprocess.run([sys.executable, "-c", parent, child], capture_output=True, text=True, timeout=50)  # pipes close only when the child is gone too
     assert "loaded" in r.stdout and time.time() - started < 45
+
+
+def test_weather_does_not_change_between_shots():
+    assert story.steady_weather(["heavy_fog", "rain", "snow", "rain", "dust", "heavy_fog"]) == ["fog", "rain", "rain", "rain", "dust", "heavy_fog"]

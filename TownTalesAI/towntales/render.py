@@ -183,7 +183,7 @@ class Renderer:
     def _weather(self, shot: Shot, t: float) -> tuple[np.ndarray, np.ndarray]:
         """Quarter-size light multiplier and added light for a shot."""
         tx, kind = _textures(), shot.scene["atmosphere"]
-        strength = {"heavy_fog": 0.85, "fog": 0.5, "rain": 0.28, "snow": 0.34, "dust": 0.2, "clear": 0.08}[kind] * self.fog
+        strength = {"heavy_fog": 0.68, "fog": 0.5, "rain": 0.28, "snow": 0.34, "dust": 0.2, "clear": 0.08}[kind] * self.fog
         n = _sample(tx["fog1"], 9 * t + shot.n * 90, 3 * t, 0.9) * 0.6 + _sample(tx["fog2"], -14 * t, 5 * t + shot.n * 50, 1.6) * 0.4
         far = 0.3 + 0.7 * (1 - shot.depth)
         a = np.clip(strength * far * tx["low"] * (0.15 + 1.25 * n), 0, 0.75)

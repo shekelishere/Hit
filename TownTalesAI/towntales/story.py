@@ -229,6 +229,14 @@ def in_frame(shot: dict, ids: list[str]) -> list[str]:
     return [i for i in ids if i in shot["people"] or re.search(rf"\b{re.escape(i)}\b", shot["visual"], re.I)]
 
 
+def steady_weather(air: list[str]) -> list[str]:
+    """One kind of weather per story, and an opening shot clear enough to stop a scroll."""
+    falling = [a for a in air if a in ("rain", "snow")]
+    keep = max(("rain", "snow"), key=falling.count)
+    out = [keep if a in ("rain", "snow") else a for a in air]
+    return ["fog" if out[0] == "heavy_fog" else out[0], *out[1:]]
+
+
 LOOKS = {
     "roblox": ("Everyone is a blocky Roblox avatar. Give: rough age, hair piece shape and color, printed face expression, shirt, trousers, "
                "and one accessory such as a hat or a lantern, all with plain solid colors. Make the people easy to tell apart at a glance"),
@@ -270,6 +278,8 @@ Shot 1 must stop someone scrolling: one clear, wrong image. The last shot must s
                     _obj(shots={"type": "array", "minItems": len(parts), "maxItems": len(parts), "items": shot}),
                     seed + 50, 0.7, 260 * len(parts),
                     lambda n: report(0.35 + 0.65 * min(1, n / (330 * len(parts))), "Planning the shots"))["shots"]
+    for s, air in zip(shots, steady_weather([s["atmosphere"] for s in shots])):
+        s["atmosphere"] = air
     return {
         "bible": {"people": [{"id": i, "look": clean(p["look"])} for i, p in zip(ids, bible["people"])],
                   "setting": clean(bible["setting"]), "palette": clean(bible["palette"]), "mood": bible["mood"]},

@@ -39,7 +39,7 @@ DEFAULT_SETTINGS = {
     "subtitles": True,
     "subtitle_color": "#FFD23F",
     "subtitle_size": 108,
-    "subtitle_position": 0.66,
+    "subtitle_position": 0.74,
     "fog": 0.6,
     "grain": 0.5,
     "motion": 1.0,

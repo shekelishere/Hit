@@ -93,8 +93,9 @@ for (const width of [360, 390, 430]) {
     ok('edit on the phone is saved on the PC', after.scenes[1].text.endsWith('Nobody asked.') && after.video.stale)
     ok('only the video goes stale, pictures are kept', after.scenes.every((s) => !s.image_stale))
     await field.fill(before.scenes[1].text)
-    await page.waitForTimeout(1500)
-    ok('undoing the edit makes the video current again', !(await pc(`/projects/${done.id}`)).video.stale)
+    let stale = true
+    for (let i = 0; i < 20 && stale; i++) { await page.waitForTimeout(500); stale = (await pc(`/projects/${done.id}`)).video.stale }
+    ok('undoing the edit makes the video current again', !stale)
     await page.getByRole('button', { name: 'Close' }).tap()
 
     await page.getByRole('button', { name: 'Watch full screen' }).first().tap()
