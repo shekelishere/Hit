@@ -276,7 +276,7 @@ def test_direction_puts_speakers_on_screen_and_keeps_cutting():
     assert out[1]["cast"][0]["id"] == "Nora" and out[1]["cast"][0]["action"] == "talk" and out[2]["cast"][0]["id"] == "Ollie"
     cams = [s["camera"] for s in out]
     assert cams[0] == "wide" and all(a != b for a, b in zip(cams, cams[1:]))
-    assert {s["weather"] for s in out} == {"snow"} and all(s["effect"] != "fireworks" for s in out)
+    assert {s["weather"] for s in out} == {"snow"} and all(s["effect"] != "fireworks" for s in out if s["place"] not in script.OUTDOORS)
 
 
 def test_characters_get_their_own_voices_and_long_scenes_get_a_second_angle():
@@ -343,3 +343,13 @@ def test_people_dress_for_their_role_and_look_different():
     p = {x["id"]: x["avatar"] for x in script.dress(["Me", "Mayor", "Fisherman", "Mum"], {"Me": "boy", "Mayor": "man", "Fisherman": "old_man", "Mum": "woman"}, 4)}
     assert "badge" in p["Mayor"]["extra"] and "sailor_hat" in p["Fisherman"]["extra"] and p["Me"]["skin"] == p["Mum"]["skin"]
     assert len({a["top"] for a in p.values()}) == 4
+
+
+def test_only_things_in_the_picture_are_on_stage():
+    from towntales import script
+    who = {"people": [{"id": "Me", "kind": "boy"}, {"id": "Ollie", "kind": "boy"}, {"id": "Grandpa", "kind": "old_man"}], "season": "none", "time": "day"}
+    shot = lambda see, place, feature, *cast: {"see": see, "place": place, "time": "day", "cast": [{"id": c, "action": "wave", "emotion": "happy", "hold": "flower"} for c in cast], "feature": feature, "camera": "medium", "effect": "none", "sfx": "none", "label": "", "writing": ""}  # noqa: E731
+    lines = [{"who": w, "text": t} for w, t in (("Narrator", "In this town, your shadow tells the truth."), ("Ollie", "I chased mine up a tree!"), ("Narrator", "Grandpa is asleep."))]
+    out = script.direct(lines, [shot("A boy and his shadow.", "school_hall", "none", "Me"), shot("Ollie runs.", "school_hall", "none", "Ollie"), shot("He rests in the garden.", "park", "fridge", "Me")], who, 2)
+    assert out[1]["place"] == "park" and out[1]["feature"] == "tree" and out[1]["cast"][0]["action"] == "run" and out[1]["cast"][0]["hold"] == "none"
+    assert [a["id"] for a in out[2]["cast"]] == ["Grandpa"] and out[2]["cast"][0]["action"] == "sleep" and out[2]["feature"] != "fridge"

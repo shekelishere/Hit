@@ -56,15 +56,16 @@ class LLM:
         self.log.close()
 
     def ask(self, system: str, user: str, schema: dict, seed: int, temperature: float = 0.9,
-            max_tokens: int = 1800, on_text: Callable[[int], None] | None = None) -> dict:
-        """One JSON answer, constrained by grammar. on_text receives characters written so far."""
+            max_tokens: int = 1800, on_text: Callable[[int], None] | None = None, think: int = 0) -> dict:
+        """One JSON answer, constrained by grammar. on_text receives characters written so far.
+        think lets the model reason for up to that many tokens first, which is slower and much better at plots."""
         body = {
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            "temperature": temperature, "top_p": 0.95, "min_p": 0.03, "seed": seed, "max_tokens": max_tokens,
-            "chat_template_kwargs": {"enable_thinking": False}, "stream": True,
+            "temperature": temperature, "top_p": 0.95, "min_p": 0.03, "seed": seed, "max_tokens": max_tokens + think,
+            "chat_template_kwargs": {"enable_thinking": bool(think)}, "stream": True,
             "response_format": {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": schema}},
         }
-        text = ""
+        text, thought = "", 0
         with httpx.stream("POST", f"http://127.0.0.1:{self.port}/v1/chat/completions", json=body,
                           timeout=httpx.Timeout(30, read=600), trust_env=False) as r:
             if r.status_code != 200:
@@ -75,9 +76,13 @@ class LLM:
                 if not line.startswith("data: ") or line == "data: [DONE]":
                     continue
                 choice = json.loads(line[6:]).get("choices") or [{}]
-                text += (choice[0].get("delta") or {}).get("content") or ""
+                delta = choice[0].get("delta") or {}
+                text += delta.get("content") or ""
+                thought += len(delta.get("reasoning_content") or "")
                 if on_text:
-                    on_text(len(text))
+                    on_text(len(text) + thought // 4)
+        if think and not text.strip().endswith("}"):  # it never stopped thinking
+            return self.ask(system, user, schema, seed, temperature, max_tokens, on_text)
         try:
             return json.loads(text)
         except json.JSONDecodeError as e:

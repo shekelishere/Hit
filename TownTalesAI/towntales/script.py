@@ -162,7 +162,7 @@ Outline:
 {outline}
 {('Do not repeat these earlier stories:' + chr(10) + used) if used else ''}
 
-Plan it. Share no rule, object, name or event with the examples.
+Plan it. Work out the ending first, then check that a child could follow every step from the rule to the last line, and that the rule itself causes the ending. Share no rule, object, name or event with the examples.
 - hook: the first line, starting "In this town,", stating the rule.
 - joke_one, joke_two: two silly things the rule does to two named people. Short, visual, different from each other.
 - loved_one: one word for the person the narrator cares about, such as Mum, Grandad, Nora.
@@ -172,7 +172,9 @@ Plan it. Share no rule, object, name or event with the examples.
 - last_line: the exact final sentence, under 13 words, doing what LAST LINE asks.
 - title: 2 to 5 words that give nothing away.""",
                    _obj(hook=STR, joke_one=STR, joke_two=STR, loved_one={"type": "string", "maxLength": 14}, want=STR, clue=STR, turn=STR, last_line={"type": "string", "maxLength": 85}, title=STR),
-                   seed, 0.8, 900, on_text=lambda n: report(0.06 + 0.24 * min(1, n / 1300), "Working out the twist"))
+                   seed, 0.8, 900, on_text=lambda n: report(0.06 + 0.24 * min(1, n / 3300), "Working out the twist"), think=2600)
+    if topic.strip():  # the rule is the person's own, word for word
+        plan["hook"] = f"In this town, {re.sub(r'^in this town,?\s*', '', topic.strip(), flags=re.I).rstrip('.')}."
     words, count = round(target * story.WORDS_PER_SECOND), max(11, round(target * story.WORDS_PER_SECOND / 7.1))
     line = _obj(who={"type": "string", "maxLength": 14}, text={"type": "string", "maxLength": 78})
     funny = max(4, round(count * 0.33))
@@ -214,6 +216,8 @@ Write the script in the same rhythm as the examples, sharing no events, objects 
         lines = opening + heart
         if story.word_count(lines[0]["text"]) < 4 or not lines[0]["text"].lower().startswith(story.OPENING):
             lines[0] = {"who": NARRATOR, "text": story.clean(plan["hook"])}
+        if topic.strip() and story.word_count(plan["hook"]) < 16:
+            lines[0]["text"] = story.clean(plan["hook"])
         lines[0]["who"] = NARRATOR
         bad = problems(lines, target)
         if best is None or len(bad) < worst:
@@ -310,6 +314,9 @@ Cast it.
         n = name(o)
         if n not in ids and n != NARRATOR and _said(re.escape(n), text) and len(ids) < 7:
             ids.append(n)
+    for w in re.findall(r"\b(mum|mom|dad|grandad|granddad|grandpa|grandma|granny|gran|nan|nana)\b", text, re.I):
+        if w.capitalize() not in ids and len(ids) < 8:
+            ids.append(w.capitalize())
     unsure = [p for p in ids if p.lower() not in KIN]
     got = llm.ask(DIRECTOR, f"""Script "{title}":
 {text}
@@ -345,7 +352,7 @@ HELD = {"letter|note|label": "letter", "photo|picture": "photo", "phone": "phone
 ROOMY = {"rock", "moon", "lamp_post", "boat", "bus", "car", "tree", "well", "ice_cream_truck", "snowman", "scarecrow", "grave", "phone_booth"}  # never indoors
 STILL = {"talk", "sit", "lie", "sleep", "kneel", "hug", "idle"}
 WHERE = {"at sea|ship|boat|boats|shore|beach|ocean": ["beach", "lake"], "graveyard|cemetery|gravestone": ["graveyard", "church"], "hospital": ["hospital"], "classroom": ["classroom", "school_hall"],
-         "attic": ["attic"], "stairs|staircase": ["living_room", "attic"], "black rock|rocks": ["beach", "lake"], "garden": ["park", "porch", "farm"], "kitchen": ["kitchen"], "roof|rooftop": ["rooftop"], "train|platform": ["station"], "forest|woods": ["forest"], "park": ["park"], "school": ["classroom", "school_hall"],
+         "attic": ["attic"], "stairs|staircase": ["living_room", "attic"], "black rock|rocks": ["beach", "lake"], "lake|pond|river": ["lake", "beach"], "garden": ["park", "porch", "farm"], "kitchen": ["kitchen"], "roof|rooftop": ["rooftop"], "train|platform": ["station"], "forest|woods": ["forest"], "park": ["park"], "school": ["classroom", "school_hall"],
          "church": ["church", "graveyard"], "shop|store": ["shop"], "my house|at home": ["living_room", "kitchen", "bedroom", "porch", "attic"], "village|streets?": ["street", "town_square", "porch"]}
 RARE = {"clouds": "clouds?|sky|heaven|dream|dreams|fly|flew", "station": "station|train|platform|ticket|suitcase", "hospital": "ill|sick|hospital|doctor|nurse|bed|baby", "graveyard": "grave|buried|died|dead|funeral",
         "stage": "stage|sing|song|concert|show|dance|piano"}  # places that need a reason
@@ -355,6 +362,16 @@ TIME_JUMP = r"\d|later|ago|next|years?|months?|weeks?|days?|morning|night|summer
 MOVES = {"happy": ["wave", "jump", "clap", "nod", "point"], "laugh": ["laugh", "clap", "jump", "point"], "love": ["open_arms", "wave", "nod"], "tender": ["look_up", "nod", "look_down"], "calm": ["nod", "look_up", "think"],
          "sad": ["look_down", "kneel", "cry", "sit"], "cry": ["cry", "kneel", "look_down"], "shock": ["shock", "point", "no"], "scared": ["shiver", "shock", "look_up"], "worried": ["think", "look_up", "shrug"],
          "angry": ["no", "point", "shrug"], "smug": ["bow", "shrug", "nod"], "wink": ["point", "nod", "wave"], "sleepy": ["sit", "nod", "look_down"], "neutral": ["nod", "look_up", "shrug", "think"]}
+
+
+GARDEN = {"tree", "vines", "flower_patch", "well", "rock", "scarecrow", "snowman", "moon"}  # naming one of these indoors moves the scene outside
+ALSO = {"table": "table|dinner|lunch|breakfast|soup|eat", "birthday_table": "birthday|cake|party", "bed": "bed|asleep|sleep|ill|sick", "door": "door|knock", "fridge": "fridge|food", "gifts": "gifts?|presents?|christmas", "bench": "bench",
+        "candles": "candles?", "crib": "crib|baby", "armchair": "armchair|sofa|chair", "empty_chair": "chair|gone|empty|left|alone", "grave": "grave|tombstone|buried|funeral", "boxes": "boxes|box|attic", "christmas_tree": "christmas",
+        "ice_cream_truck": "ice cream|truck", "phone_booth": "phone|call|called", "telephone": "phone|call|called", "flower_patch": "flowers?|garden|blossoms?", "star": "stars?", "moon": "moon"}
+DOES = [("asleep|sleeps?|sleeping|slept", "sleep"), ("hugs?|hugged|hugging", "hug"), ("cries|cried|crying|tears", "cry"), ("laughs?|laughed|laughing", "laugh"), ("dances?|danced|dancing", "dance"), ("chased?|chasing|runs?|ran|running", "run"),
+        ("tripped|fell|falls|falling", "fall"), ("jumps?|jumped", "jump"), ("knocks?|knocked", "knock"), ("waves|waved|waving", "wave"), ("writes?|wrote|writing", "write"), ("whispers?|whispered", "talk"), ("sits?|sat|sitting", "sit"),
+        ("walks?|walked|walking", "walk"), ("carries|carried", "carry"), ("shouts?|shouted|yelled", "cheer"), ("pushed|pushes", "push"), ("waits?|waited|waiting", "look_up")]
+CHEER = ["street", "park", "kitchen", "town_square", "classroom", "shop", "porch", "diner"]
 
 
 def direct(lines: list[dict], shots: list[dict], who: dict, turn: int) -> list[dict]:
@@ -371,6 +388,8 @@ def direct(lines: list[dict], shots: list[dict], who: dict, turn: int) -> list[d
             if a["id"] in ids and a["id"] not in [x["id"] for x in people]:
                 people.append({"id": a["id"], "action": a["action"], "emotion": a["emotion"], "hold": a.get("hold", "none")})
         named = [p for p in ids if p != ME and _said(re.escape(p), text)]
+        if speaker == NARRATOR and named and not _said("I|we|me|us", text):  # a line about somebody shows that person
+            people = [a for a in people if a["id"] in named]
         want = ([speaker] if speaker != NARRATOR else []) + named
         if speaker == NARRATOR and not named and not people and i and re.search(r"\b(I|me|my)\b", text):
             want.append(ME)
@@ -402,14 +421,34 @@ def direct(lines: list[dict], shots: list[dict], who: dict, turn: int) -> list[d
                 a["action"] = next(m for m in MOVES.get(a["emotion"], MOVES["neutral"]) if m != a["action"] and m != "talk")
         before = {a["id"]: a["action"] for a in people}
         known += [a["id"] for a in people if a["id"] != ME] + named
+        what = f"{text} {s['see']}" if s.get("see") else None  # shots edited by hand have no description to check against
+        if what is not None:
+            words_for = lambda f: "|".join([ALSO.get(f, ""), f.replace("_", " "), *(k for k, v in SHOWN.items() if v == f)]).strip("|")  # noqa: E731
+            if s["feature"] != "none" and not _said(words_for(s["feature"]), what):
+                s["feature"] = "none"
+            for a in people:
+                if a["hold"] != "none" and not _said("|".join([a["hold"].replace("_", " "), *(k for k, v in HELD.items() if v == a["hold"])]), what):
+                    a["hold"] = "none"
+            doer = next((a for a in people if a["id"] in named), None) or next((a for a in people if a["id"] == (speaker if speaker != NARRATOR else ME)), None)
+            move = next((m for pat, m in DOES if _said(pat, text)), None)
+            if doer and move and not _said("not|never|no|nobody|cannot|can't", text):
+                doer["action"] = move
+                for a in people:
+                    if move == "laugh" and a["emotion"] not in ("happy", "laugh"):
+                        a["emotion"] = "laugh"
         told = next((where for words_ in (text, s.get("see", "")) for pat, where in WHERE.items() if _said(pat, words_)), None)
         if told and s["place"] not in told:  # words that fix the place, the spoken ones first
             s["place"] = told[0]
+        if not told and s["place"] not in OUTDOORS and any(_said(k, text) for k, v in SHOWN.items() if v in GARDEN):
+            s["place"], told = "park", ["park"]
+        faces = [a["id"] for a in people]
+        if 0 < i < turn and not told and out[-1]["place"] == s["place"] and not set(faces) & {a["id"] for a in out[-1]["cast"]}:
+            s["place"] = next(p for p in CHEER[i % 8:] + CHEER if p not in {x["place"] for x in out[-3:]})  # every joke has its own place
         if s["place"] == "black" or s["place"] in RARE and not told and not _said(RARE[s["place"]], seen_text) and not (out and out[-1]["place"] == s["place"]):
             s["place"] = out[-1]["place"] if out else "street"
         stay = stay + 1 if out and out[-1]["place"] == s["place"] else 1
-        if stay > 3 and i < len(lines) - 3 and not told and speaker == NARRATOR and s["place"] in NEAR:  # four shots in one room feels stuck
-            s["place"], stay = NEAR[s["place"]][i % 3], 1
+        if stay > 3 and i < len(lines) - 3 and not told and speaker == NARRATOR and s["place"] not in RARE:  # four shots in one room feels stuck
+            s["place"], stay = NEAR.get(s["place"], ["porch", "park", "street"])[i % 3], 1
         missing = _said("no|never|without", text) and _said("flowers?|trees?|vines", text)  # "no flowers ever grow" shows none
         if missing and s["feature"] in ("flower_patch", "vines", "tree") or s["feature"] in ROOMY and s["place"] not in OUTDOORS:
             s["feature"] = "none"
