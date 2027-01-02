@@ -43,7 +43,7 @@ Notifications are the one thing that leaves your network: they are encrypted on 
 | --- | --- | --- |
 | Story | Qwen3.5 9B through llama.cpp. The first stories start from built-in ideas, each used once; after that, or when you type an idea, it invents the twist too. The script is checked for its opening, length and last line, then every line gets a place, people, moves, feelings, a camera and a sound | Graphics card (Vulkan) |
 | Voice | Kokoro 82M. The narrator and each character sound different, and the model's own phoneme timings drive the captions | Processor |
-| Sound | A score that turns with the story, and effects that follow what is on screen, synthesised for each video and mastered to -14 LUFS | Processor |
+| Sound | A score that is light under the jokes, falls silent before the big moment and swells there and after the last line, with effects that follow what is on screen. Synthesised for each video and mastered to -14 LUFS | Processor |
 | Video | A 3D stage built with three.js, drawn frame by frame in a hidden Microsoft Edge window, which Windows already has. Every cut, move, face and caption word is animated. Encoded with the Radeon's H.264 encoder when it works, otherwise x264 | Both |
 
 Only changed parts are redone. Fix a word and one scene is narrated again; and the rest stay. Each scene plays live in the editor while you change it, on the phone too.

@@ -242,7 +242,7 @@ export function LookAndSound({ o, set, settings, disabled }: { o: Options; set: 
       <section className="stack"><h2>Music and effects</h2>
         <Field label="Music" hint={settings.music_files.length ? undefined : 'To use your own track, put an audio file in the data/music folder on the PC.'}>
           {(id) => <Select id={id} disabled={disabled} value={o.music_file ? `file:${o.music_file}` : o.music_mood} onChange={(v) => set(v.startsWith('file:') ? { music_file: v.slice(5) } : { music_mood: v, music_file: null })}
-            options={[['auto', 'Match the story'], 'playful', 'dread', 'sorrow', 'ritual', 'static', ...settings.music_files.map((f) => [`file:${f}`, f] as [string, string])]} />}
+            options={[['auto', 'Light, then a warm swell'], 'playful', 'dread', 'sorrow', 'ritual', 'static', ...settings.music_files.map((f) => [`file:${f}`, f] as [string, string])]} />}
         </Field>
         <Slider label="Music volume" disabled={disabled} value={o.music_volume} min={0} max={1} step={0.05} show={pct} onChange={(music_volume) => set({ music_volume })} />
         <Slider label="Effects volume" disabled={disabled} value={o.sfx_volume} min={0} max={1} step={0.05} show={pct} onChange={(sfx_volume) => set({ sfx_volume })} />

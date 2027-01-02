@@ -231,7 +231,7 @@ def test_weather_does_not_change_between_shots():
     assert story.steady_weather(["heavy_fog", "rain", "snow", "rain", "dust", "heavy_fog"]) == ["fog", "rain", "rain", "rain", "dust", "heavy_fog"]
 
 
-@pytest.mark.parametrize("spoken,low,high", [(25.4, 30, 31), (40, 42, 46), (52, 54, 60)])
+@pytest.mark.parametrize("spoken,low,high", [(25.4, 30, 32), (40, 44, 48), (52, 54, 60)])
 def test_short_stories_are_stretched_to_thirty_seconds(monkeypatch, spoken, low, high):
     from towntales import tts
     monkeypatch.setattr(tts, "synthesize", lambda text, *a: (np.zeros(int(spoken / 6 * tts.RATE), np.float32), [{"w": "x", "s": 0.0, "e": 0.3}]))
@@ -281,7 +281,7 @@ def test_direction_puts_speakers_on_screen_and_keeps_cutting():
 
 def test_characters_get_their_own_voices_and_long_scenes_get_a_second_angle():
     d = staged()
-    assert pipeline.voice_of(d, d["scenes"][0])[0] == "storyteller" and pipeline.voice_of(d, d["scenes"][1])[0] == "cast_boy"
+    assert pipeline.voice_of(d, d["scenes"][0])[0] == "auto" and pipeline.voice_of(d, d["scenes"][1])[0] == "cast_boy"
     p = pipeline.Pipeline({"project_id": db.create_project(d), "params": {}}, lambda **k: None, lambda: False)
     plan = {"scenes": [{"id": s["id"], "start": i * 5.0, "end": i * 5 + 5.0, "voice": i * 5.0} for i, s in enumerate(d["scenes"])], "words": [{"w": "a", "s": 2.4, "e": 2.6, "who": "Narrator"}], "seconds": 15.0}
     shots = p.film_script(plan)["shots"]
@@ -396,3 +396,19 @@ def test_a_thing_fills_the_picture_only_when_the_line_is_about_it():
     lines = [{"who": "Narrator", "text": t} for t in ("In this town, shadows tell the truth.", "Grandad's shadow is always small.", "Nobody sat in the armchair.")]
     out = script.direct(lines, [shot("table", "Grandad"), shot("table", "Grandad"), shot("armchair", "Me")], who, 2)
     assert out[0]["camera"] == "wide" and out[1]["camera"] == "close"
+
+
+def test_default_score_is_light_then_silent_then_swells():
+    from towntales import sound
+    sr = sound.SR
+    y = sound.storybook(36, 14.5, 23.2, 31, 5)
+    level = lambda a, b: np.sqrt((y[int(a * sr):int(b * sr)] ** 2).mean())  # noqa: E731
+    bass = sound._filt(y, "low", 150, 4)
+    assert level(21.8, 22.9) < 0.05 * level(1, 14) and level(23.3, 29) > 2 * level(1, 14) < level(31.2, 34.5)
+    assert np.sqrt((bass[sr:14 * sr] ** 2).mean()) < 0.1 * level(1, 14)
+
+
+def test_every_kind_of_story_has_the_same_narrator():
+    from towntales import pipeline
+    for tone in ("heart", "creepy"):
+        assert pipeline.voice_of({"options": {"voice": "auto", "voice_speed": 1.0, "voice_pitch": 0.0, "tone": tone, "image_style": "stage"}, "bible": {"people": []}}, {})[0] == "auto"

@@ -19,7 +19,7 @@ import numpy as np
 from . import config, db, depth, images, render, script, sound, stage, story, subtitles, tts
 from .llm import LLM
 
-LEAD_IN, GAP, GAP_BEFORE_LAST, TAIL = 0.12, 0.26, 0.8, 1.7
+LEAD_IN, GAP, GAP_BEFORE_LAST, TAIL = 0.12, 0.26, 0.8, 4.0  # the music gets the last seconds to itself
 STAGE_GAP, TURN_GAP, CUT = 0.2, 0.75, 2.9   # the stage talks quicker, breathes at the turn, and cuts inside long shots
 MIN_SECONDS, MAX_SECONDS = 30.0, 60.0
 RENDER_KEYS = ("subtitles", "subtitle_color", "subtitle_size", "subtitle_position", "fog", "grain", "motion", "encoder", "video_quality")
@@ -71,7 +71,7 @@ def voice_of(doc: dict, scene: dict) -> tuple[str, float, float]:
     o = doc["options"]
     voice, speed, pitch = o["voice"], o["voice_speed"], o["voice_pitch"]
     if voice == "auto":
-        voice, speed, pitch = ("storyteller", speed * 1.03, pitch + 1.5) if o.get("tone") == "heart" and is_stage(doc) else ("onyx_deep", speed * 0.92, pitch - 1)
+        speed, pitch = speed * 1.03, pitch + 2  # one narrator for every kind of story
     who = (scene.get("shot") or {}).get("speaker", script.NARRATOR)
     p = person(doc, who) if who != script.NARRATOR and is_stage(doc) else None
     if p:
@@ -233,11 +233,17 @@ class Pipeline:
         scenes, staged, most = self.doc["scenes"], is_stage(self.doc), longest(self.doc)
         turn = next((i for i, s in enumerate(scenes) if s["id"] == (self.doc["bible"] or {}).get("turn")), -1) if staged else -1
 
+        # The music goes quiet and then swells on one line, a little past halfway from the turn to the last line.
+        start = turn if turn > 0 else len(scenes) // 2
+        lift = min(len(scenes) - 1, start + max(1, round(0.6 * (len(scenes) - 1 - start))))
+
         def gap_after(i: int) -> float:
             if i == len(scenes) - 1:
                 return TAIL
             if i == len(scenes) - 2:
                 return GAP_BEFORE_LAST
+            if i + 1 == lift:
+                return TURN_GAP
             return GAP if not staged else TURN_GAP if i + 1 == turn else STAGE_GAP
         basis = digest([voice_hash(self.doc, s) for s in scenes])
         before = (db.get_assets(self.pid).get("plan") or {"meta": {}})["meta"]
@@ -281,6 +287,8 @@ class Pipeline:
             t += length + gap
         plan["seconds"] = round(round(t * config.FPS) / config.FPS, 4)
         plan["scenes"][-1]["end"] = plan["seconds"]
+        plan["lift"] = plan["scenes"][lift]["voice"] - 0.2
+        plan["spoken"] = round(plan["scenes"][-1]["voice"] + len(clips[-1][0]) / tts.RATE, 3)
         self.clips = [a for a, _ in clips]
         (self.dir / "captions.srt").write_text(subtitles.srt(plan["words"]), encoding="utf-8")
         db.set_asset(self.pid, "plan", "captions.srt", digest(plan), plan)
@@ -351,12 +359,14 @@ class Pipeline:
     def _stage_cues(self, plan: dict) -> tuple[list, float | None]:
         """Sounds that follow what is seen, and the moment the music turns."""
         cues, turn, last_place = [], None, None
+        ids = [s["id"] for s in self.doc["scenes"]]
+        serious = ids.index(self.doc["bible"]["turn"]) if self.doc["bible"].get("turn") in ids else 0
         for i, (s, p) in enumerate(zip(self.doc["scenes"], plan["scenes"])):
             shot, t = s["shot"], p["start"]
             acts = {a["action"] for a in shot["cast"]}
             if s["id"] == self.doc["bible"].get("turn"):
                 turn = t - 0.35
-            if s["sfx"] != "none":
+            if s["sfx"] != "none" and not (i < serious and s["sfx"] in ("heartbeat", "boom", "riser")):  # nothing heavy under the jokes
                 cues.append((t + 0.15, s["sfx"]))
             if "run_hug" in acts or "hug" in acts:
                 cues.append((t + (0.45 if "run_hug" in acts else 0.05), "chime"))
@@ -420,16 +430,16 @@ class Pipeline:
                 cues.append((p["start"] + (0.35 if i == 0 else 0.1), s["sfx"]))
             elif i and s["sfx"] == "none" and i % 2:
                 cues.append((p["start"] + render.FADE / 2, "whoosh"))
-        if len(plan["scenes"]) > 1 and not (is_stage(doc) and doc["bible"]["mood"] == "playful"):
+        mood = "storybook" if o["music_mood"] == "auto" else o["music_mood"]
+        if len(plan["scenes"]) > 1 and mood not in ("storybook", "playful"):
             cues += [(twist - 0.35, "riser"), (twist + 0.1, "boom")]
         music = None
         if o.get("music_file"):
             music = config.MUSIC / Path(o["music_file"]).name
             if not music.exists():
                 raise RuntimeError(f"The music file {music.name} is missing from {config.MUSIC}.")
-        mood = doc["bible"]["mood"] if o["music_mood"] == "auto" else o["music_mood"]
         sound.mix([(p["voice"], c) for p, c in zip(plan["scenes"], self.clips)], cues, plan["seconds"], twist, mood, music,
-                  o["music_volume"], o["sfx_volume"], doc["seed"], self.dir / "mix.wav", turn)
+                  o["music_volume"], o["sfx_volume"], doc["seed"], self.dir / "mix.wav", turn, plan["lift"], plan["spoken"])
         self.report("sound", 1, "Sound mixed")
 
     def render(self, plan: dict) -> None:

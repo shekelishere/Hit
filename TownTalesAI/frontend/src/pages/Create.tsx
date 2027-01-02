@@ -89,7 +89,7 @@ export default function Create() {
             <Field label="Length">{(id) => <Select id={id} value={String(v.target_seconds)} onChange={(s) => setOpt({ ...opt, target_seconds: Number(s) })} options={LENGTHS} />}</Field>
             <Field label="Picture style">{(id) => <Select id={id} value={v.image_style!} onChange={(image_style) => setOpt({ ...opt, image_style })} options={STYLES} />}</Field>
             {v.image_style !== 'stage' && <Field label="Picture size">{(id) => <Select id={id} value={v.image_quality!} onChange={(image_quality) => setOpt({ ...opt, image_quality })} options={[['draft', 'Draft, fastest'], ['standard', 'Standard'], ['high', 'High, slowest']]} />}</Field>}
-            <Field label="Music">{(id) => <Select id={id} value={v.music_mood!} onChange={(music_mood) => setOpt({ ...opt, music_mood })} options={[['auto', 'Match the story'], 'playful', 'dread', 'sorrow', 'ritual', 'static']} />}</Field>
+            <Field label="Music">{(id) => <Select id={id} value={v.music_mood!} onChange={(music_mood) => setOpt({ ...opt, music_mood })} options={[['auto', 'Light, then a warm swell'], 'playful', 'dread', 'sorrow', 'ritual', 'static']} />}</Field>
           </div>
           {d.mode !== 'batch' && <Switch label="Let me check the story first" hint="Stops after writing so you can edit before pictures are made." checked={review ?? settings.values.review_story} onChange={setReview} />}
         </section>

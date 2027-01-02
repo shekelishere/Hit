@@ -22,8 +22,8 @@ FRAME = 600  # samples per duration unit
 
 # Blends of Kokoro's own voices, weighted toward the low, steady ones.
 VOICES = {
-    "auto": {"label": "Match the story", "mix": {"am_puck": 0.6, "af_sky": 0.25, "am_liam": 0.15}, "british": False},
-    "storyteller": {"label": "The Storyteller, young and warm", "mix": {"am_puck": 0.6, "af_sky": 0.25, "am_liam": 0.15}, "british": False},
+    "auto": {"label": "The Friend, light and lively", "mix": {"am_fenrir": 0.7, "af_bella": 0.3}, "manner": "am_fenrir", "british": False},
+    "storyteller": {"label": "The Storyteller, low and even", "mix": {"am_puck": 0.6, "af_sky": 0.25, "am_liam": 0.15}, "british": False},
     "onyx_deep": {"label": "The Caretaker, deep and slow", "mix": {"am_onyx": 0.75, "bm_george": 0.25}, "british": False},
     "onyx": {"label": "The Night Host, low radio voice", "mix": {"am_onyx": 1.0}, "british": False},
     "george": {"label": "The Archivist, British and dry", "mix": {"bm_george": 0.7, "bm_lewis": 0.3}, "british": True},
@@ -75,10 +75,14 @@ def _g2p(british: bool):
 
 @lru_cache(maxsize=16)
 def _style(voice: str) -> np.ndarray:
+    """Half of a Kokoro style is the sound of the voice, half its melody and timing. "manner" takes the second from one voice."""
+    load = lambda name: np.fromfile(config.MODELS / "kokoro" / "voices" / f"{name}.bin", dtype=np.float32).reshape(-1, 1, 256)  # noqa: E731
     out = None
     for name, w in VOICES[voice]["mix"].items():
-        v = np.fromfile(config.MODELS / "kokoro" / "voices" / f"{name}.bin", dtype=np.float32).reshape(-1, 1, 256)
+        v = load(name)
         out = v * w if out is None else out + v * w
+    if manner := VOICES[voice].get("manner"):
+        out[:, :, 128:] = load(manner)[:, :, 128:]
     return out
 
 

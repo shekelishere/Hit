@@ -374,6 +374,101 @@ def playful(seconds: float, turn_at: float, twist_at: float, seed: int) -> np.nd
     return _norm(out * _env(n, 0.02, 1.6)[:, None], 0.8)
 
 
+def storybook(seconds: float, turn_at: float, lift_at: float, end_at: float, seed: int) -> np.ndarray:
+    """The default score. Light, high, staccato notes under the jokes with no bass or drums, thinner after the turn,
+    silence just before the big moment at lift_at, a warm wide swell there, soft chords, and the swell again after the last word."""
+    rng = np.random.default_rng(seed)
+    n = int(seconds * SR)
+    key = float(rng.choice([130.81, 138.59, 146.83, 155.56]))  # a root between C3 and E flat 3
+    hz = lambda semis: key * 2 ** (semis / 12)  # noqa: E731
+    light, warm, drums = np.zeros((n, 2)), np.zeros((n, 2)), np.zeros(n)
+
+    def put(buf, at, y, gain, pan=0.0):
+        i = int(at * SR)
+        m = min(len(y), n - i)
+        if i < 0 or m <= 0:
+            return
+        if buf.ndim == 1:
+            buf[i:i + m] += y[:m] * gain
+        else:
+            buf[i:i + m, 0] += y[:m] * gain * (1 - pan) / 1.4
+            buf[i:i + m, 1] += y[:m] * gain * (1 + pan) / 1.4
+
+    def pizz(f, length=0.34):
+        x = np.arange(int(length * SR)) / SR
+        y = sum(np.sin(2 * np.pi * f * k * x) * np.exp(-x * (11 + 6 * k)) / k ** 1.5 for k in range(1, 5))
+        y[:72] *= np.linspace(0, 1, 72)
+        return y
+
+    def chime(f, length=0.8):
+        x = np.arange(int(length * SR)) / SR
+        return (np.sin(2 * np.pi * f * x) + 0.22 * np.sin(2 * np.pi * f * 3.98 * x) * np.exp(-x * 14)) * np.exp(-x * 6.5) * np.minimum(1, x * 900)
+
+    chords = [[[0, 4, 7], [5, 9, 12], [9, 12, 16], [7, 11, 14]], [[0, 4, 7], [4, 7, 11], [5, 9, 12], [7, 11, 14]]][int(rng.integers(2))]
+    steps = [[0, 3, 6, 8, 11, 14], [0, 2, 5, 8, 10, 13], [0, 3, 4, 8, 11, 12]]  # which sixteenths of a bar are played
+    tune = [[(int(rng.choice(steps[(a + b) % 3])), int(rng.integers(0, 4))) for _ in range(2)] for a in range(2) for b in range(4)]
+    bar, t, b, hush = 4 * 60 / 112, 0.0, 0, max(turn_at, lift_at - 1.9)
+    while t < hush:
+        c, late = chords[b % 4], t >= turn_at - 0.2
+        for k, st in enumerate(steps[b % 3]):
+            at = t + st * bar / 16
+            if at > hush - 0.3 or late and k % 2 or not late and turn_at - 0.25 < at < turn_at + 0.4:
+                continue
+            put(light, at, pizz(hz(c[(k * 2) % 3] + 24)), 0.20 if late else 0.27, 0.35 * (-1) ** k)
+            if not late and k in (1, 4):
+                put(light, at, pizz(hz(c[(k + 1) % 3] + 24)), 0.13, -0.3)
+        for st, tone in tune[b % 8]:
+            at = t + st * bar / 16
+            if at < hush - 0.5:
+                put(light, at, chime(hz((c + [c[0] + 12])[tone] + 36)), 0.075 if late else 0.095, 0.15)
+        t, b = t + bar, b + 1
+
+    half = 2 * 60 / 78  # the swell changes chord every two beats
+    climb = [[[5, 9, 12, 19], [7, 11, 14, 19], [9, 12, 16, 19], [4, 7, 12, 16]], [[9, 12, 16, 19], [5, 9, 12, 19], [0, 7, 12, 16], [7, 11, 14, 19]]][int(rng.integers(2))]
+    top = [int(x) for x in rng.integers(1, 4, 8)]
+
+    def swell(start, stop, power):
+        """power 1 is the full sound with bass and drums, 0.3 only soft keys and strings."""
+        t, k = start, 0
+        while t < stop - 0.25:
+            c, length = climb[k % 4], min(half, stop - t)
+            m = min(n - int(t * SR), int((length + 0.7) * SR))
+            if m < SR // 8:
+                break
+            x = np.arange(m) / SR
+            env = np.minimum(1, x / (0.05 if power > 0.6 else 0.35)) * np.clip((length + 0.7 - x) / 0.75, 0, 1)
+            for side in (0, 1):  # a slightly different string section on each side
+                pad = sum(2 * ((hz(s) * (1 + d + side * 0.0017) * x + rng.random()) % 1) - 1 for s in c for d in (-0.0045, 0.0005, 0.005))
+                i = int(t * SR)
+                warm[i:i + m, side] += _filt(pad, "low", 900 + 1700 * power) * env * 0.032 * (0.45 + 0.55 * power)
+            if power > 0.6:
+                low = c[0] - 24 if c[0] >= 5 else c[0] - 12
+                bass = np.sin(2 * np.pi * hz(low) * x) + 0.6 * np.sin(2 * np.pi * hz(low + 12) * x) + 0.18 * np.sin(2 * np.pi * hz(low + 24) * x)
+                put(warm, t, np.tanh(bass * 1.2) * env, 0.20 * power)
+            for e in range(4):
+                put(warm, t + e * half / 4, _piano(hz(c[(e * 2 + k) % 4] + 12), rng, 1.8, 0.42), 0.055 + 0.03 * power, 0.25 * (-1) ** e)
+            put(warm, t, _piano(hz(c[top[k % 8]] + 24), rng, 2.6, 0.4), 0.05 + 0.06 * power)
+            if power > 0.6:
+                x = np.arange(int(0.34 * SR)) / SR
+                kick = np.sin(2 * np.pi * (50 * x + 1.7 * (1 - np.exp(-x * 32)))) * np.exp(-x * 11)
+                snap = _noise(len(x), rng, 900, 6500) * np.exp(-x * 17)
+                put(drums, t, kick, 0.55 * power)
+                put(drums, t + half * 0.625, kick, 0.33 * power)
+                if k % 2:
+                    put(drums, t, snap, 0.16 * power)
+            t, k = t + half, k + 1
+
+    first = min(lift_at + 4 * half, end_at - 0.5)
+    if first - lift_at > half * 0.8:
+        swell(lift_at, first, 0.85)
+        if end_at - first > 0.6:
+            swell(first, end_at, 0.3)
+    swell(end_at, seconds + 0.2, 1.0)
+    light *= 0.68
+    out = light + _reverb(light.mean(1), rng, 1.1, 6500, 1.0) * 0.16 + warm + _reverb(warm.mean(1), rng, 2.4, 4200, 1.0) * 0.5 + drums[:, None]
+    return np.tanh(out * _env(n, 0.01, 0.9)[:, None])
+
+
 def load_track(path: Path, seconds: float) -> np.ndarray:
     from .render import ffmpeg
     r = subprocess.run([ffmpeg(), "-v", "error", "-stream_loop", "-1", "-i", str(path), "-t", f"{seconds:.3f}",
@@ -402,7 +497,8 @@ def read_wav(path: Path) -> tuple[np.ndarray, int]:
 
 
 def mix(voices: list[tuple[float, np.ndarray]], cues: list[tuple[float, str]], seconds: float, twist_at: float,
-        mood: str, music_file: Path | None, music_volume: float, sfx_volume: float, seed: int, out: Path, turn_at: float | None = None) -> None:
+        mood: str, music_file: Path | None, music_volume: float, sfx_volume: float, seed: int, out: Path, turn_at: float | None = None,
+        lift_at: float | None = None, end_at: float | None = None) -> None:
     """Place narration, effects and score, duck the score under the voice, master to -14 LUFS."""
     n = int(seconds * SR)
     rng = np.random.default_rng(seed + 7)
@@ -412,12 +508,12 @@ def mix(voices: list[tuple[float, np.ndarray]], cues: list[tuple[float, str]], s
         i = int(start * SR)
         m = min(len(y), n - i)
         voice[i:i + m] += y[:m]
-    voice = _filt(voice, "high", 55)
-    voice = voice + 0.35 * _filt(voice, "low", 190)          # chest
-    voice = voice + 0.18 * _filt(voice, "high", 4200)        # consonants
+    voice = _filt(voice, "high", 75)
+    voice = voice - 0.5 * _filt(voice, "low", 170, 1)        # light and close, without a radio boom
+    voice = voice + 0.12 * _filt(voice, "high", 4200)        # consonants
     level = np.sqrt(np.mean(voice[np.abs(voice) > 0.01] ** 2)) if (np.abs(voice) > 0.01).any() else 1
     voice = np.tanh(voice * (0.16 / level) * 1.3) / 1.3
-    wet = _reverb(voice, rng, 1.3, 2600, 0.10)
+    wet = _reverb(voice, rng, 0.5, 5000, 0.03)
 
     fx = np.zeros((n, 2))
     for at, name in cues:
@@ -431,10 +527,16 @@ def mix(voices: list[tuple[float, np.ndarray]], cues: list[tuple[float, str]], s
 
     if music_file:
         bed = load_track(music_file, seconds)
+    elif mood == "storybook":
+        turn = seconds * 0.45 if turn_at is None else turn_at
+        last = seconds - 1.5 if end_at is None else end_at
+        bed = storybook(seconds, turn, lift_at if lift_at is not None else turn + 0.6 * (twist_at - turn), last, seed)
     elif mood == "playful":
         bed = playful(seconds, seconds * 0.45 if turn_at is None else turn_at, twist_at, seed)
     else:
         bed = score(mood, seconds, twist_at, seed)
+    if mood == "storybook" and not music_file:
+        bed = bed * 4.3  # its loudness follows the story, so it is not held down like a steady bed
     talk = np.sqrt(np.maximum(0, _filt(voice ** 2, "low", 3, 1)))
     duck = 1 - 0.55 * np.clip(talk / 0.09, 0, 1)
     master = wet + bed * duck[:, None] * 0.42 * music_volume + fx * (0.6 + 0.4 * duck)[:, None] * 0.34 * sfx_volume
