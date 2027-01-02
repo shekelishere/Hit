@@ -323,3 +323,23 @@ def test_built_in_ideas_are_complete():
     from towntales.tales import IDEAS, TALES
     assert len({i["title"] for i in IDEAS}) == len(IDEAS) >= 18 and all(i["hook"].startswith("In this town,") and len(i) == 9 for i in IDEAS)
     assert all(t["lines"][0].startswith("Narrator: In this town,") and len(t["beats"]) == 6 for t in TALES)
+
+
+def test_direction_follows_the_words():
+    from towntales import script
+    who = {"people": [{"id": "Me", "kind": "boy"}, {"id": "Mayor", "kind": "man"}], "season": "none", "time": "day"}
+    shot = lambda place, feature="none", label="", *cast: {"see": "", "place": place, "time": "day", "cast": [{"id": c, "action": "clap", "emotion": "happy", "hold": "none"} for c in cast], "feature": feature, "camera": "medium", "effect": "none", "sfx": "none", "label": label, "writing": ""}  # noqa: E731
+    lines = [{"who": w, "text": t} for w, t in (("Narrator", "In this town, names grow flowers."), ("Mayor", "I shout mine all day!"), ("Narrator", "Now he cannot find his door."), ("Narrator", "Weeds grow in the park."),
+                                                ("Narrator", "The old ship went down."), ("Narrator", "Three years later, I came back."))]
+    out = script.direct(lines, [shot("street", "none", "Name Day", "Me"), shot("street", "none", "", "Mayor"), shot("living_room", "well", "", "Me"), shot("living_room"), shot("black", "rock"), shot("street", "none", "3 years later", "Me")], who, 5)
+    assert [a["id"] for a in out[2]["cast"]] == ["Mayor"] and out[2]["feature"] == "door"  # no well indoors
+    assert out[0]["feature"] == "flower_patch" and out[3]["place"] == "park" and out[4]["place"] == "beach" and out[4]["feature"] == "rock"
+    assert out[0]["label"] == "" and out[5]["label"] == "3 years later"
+    assert out[1]["cast"][0]["action"] != out[2]["cast"][0]["action"]
+
+
+def test_people_dress_for_their_role_and_look_different():
+    from towntales import script
+    p = {x["id"]: x["avatar"] for x in script.dress(["Me", "Mayor", "Fisherman", "Mum"], {"Me": "boy", "Mayor": "man", "Fisherman": "old_man", "Mum": "woman"}, 4)}
+    assert "badge" in p["Mayor"]["extra"] and "sailor_hat" in p["Fisherman"]["extra"] and p["Me"]["skin"] == p["Mum"]["skin"]
+    assert len({a["top"] for a in p.values()}) == 4

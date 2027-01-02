@@ -315,8 +315,11 @@ Cast it.
 {text}
 
 "{ME}" is the narrator, as seen on screen during the story. What is each of these people: {', '.join(unsure)}? Use creature only for somebody who is not human.""",
-                  _obj(**{p: {"enum": KINDS} for p in unsure}), seed + 3, 0.2, 40 + 14 * len(unsure))
+                  _obj(**{p: {"enum": KINDS[:-1] if p == ME else KINDS} for p in unsure}), seed + 3, 0.2, 40 + 14 * len(unsure))
     kinds = {p: KIN.get(p.lower()) or got[p] for p in ids}
+    for n, p in enumerate(ids):  # small models like monsters more than the script does
+        if kinds[p] == "creature" and (p == ME or not _said("monster|creature|alien|ghost|troll|dragon|robot|goblin", text)):
+            kinds[p] = ("boy", "girl")[(seed + n) % 2]
     season = c["season"] if c["season"] == "none" or _said({"snow": "snow|winter|christmas|ice|frozen", "rain": "rain|rains|storm|wet|umbrella", "leaves": "autumn|leaves|fall", "fog": "fog|mist"}[c["season"]], text) else "none"
     return {"people": dress(ids, kinds, seed), "season": season, "time": c["time"]}
 
@@ -336,10 +339,14 @@ HELD = {"letter|note|label": "letter", "photo|picture": "photo", "phone": "phone
         "watch": "watch", "radio": "radio", "coin|coins": "coin", "fish|goldfish": "fish", "crown": "crown", "calendar": "calendar", "camera": "camera", "broom": "broom", "bag": "bag", "teddy bear|toy": "teddy", "medicine": "medicine", "egg|eggs": "egg"}
 
 
-ROOMY = {"rock", "moon", "lamp_post", "boat", "bus", "car", "tree"}  # never indoors
+ROOMY = {"rock", "moon", "lamp_post", "boat", "bus", "car", "tree", "well", "ice_cream_truck", "snowman", "scarecrow", "grave", "phone_booth"}  # never indoors
 STILL = {"talk", "sit", "lie", "sleep", "kneel", "hug", "idle"}
 WHERE = {"at sea|ship|boat|boats|shore|beach|ocean": ["beach", "lake"], "graveyard|cemetery|gravestone": ["graveyard", "church"], "hospital": ["hospital"], "classroom": ["classroom", "school_hall"],
-         "attic": ["attic"], "garden": ["park", "porch", "farm"], "kitchen": ["kitchen"], "roof|rooftop": ["rooftop"], "train|platform": ["station"], "forest|woods": ["forest"]}
+         "attic": ["attic"], "garden": ["park", "porch", "farm"], "kitchen": ["kitchen"], "roof|rooftop": ["rooftop"], "train|platform": ["station"], "forest|woods": ["forest"], "park": ["park"], "school": ["classroom", "school_hall"],
+         "church": ["church", "graveyard"], "shop|store": ["shop"], "my house|at home": ["living_room", "kitchen", "bedroom", "porch", "attic"], "village|streets?": ["street", "town_square", "porch"]}
+NEAR = {"living_room": ["bedroom", "porch", "kitchen"], "kitchen": ["living_room", "porch", "bedroom"], "bedroom": ["porch", "living_room", "attic"], "street": ["porch", "park", "town_square"],
+        "town_square": ["street", "park", "porch"], "park": ["street", "porch", "lake"], "classroom": ["school_hall", "street", "park"], "beach": ["lake", "street", "porch"]}
+TIME_JUMP = r"\d|later|ago|next|years?|months?|weeks?|days?|morning|night|summer|winter|spring|autumn|christmas|birthday|meanwhile"
 MOVES = {"happy": ["wave", "jump", "clap", "nod", "point"], "laugh": ["laugh", "clap", "jump", "point"], "love": ["open_arms", "wave", "nod"], "tender": ["look_up", "nod", "look_down"], "calm": ["nod", "look_up", "think"],
          "sad": ["look_down", "kneel", "cry", "sit"], "cry": ["cry", "kneel", "look_down"], "shock": ["shock", "point", "no"], "scared": ["shiver", "shock", "look_up"], "worried": ["think", "look_up", "shrug"],
          "angry": ["no", "point", "shrug"], "smug": ["bow", "shrug", "nod"], "wink": ["point", "nod", "wave"], "sleepy": ["sit", "nod", "look_down"], "neutral": ["nod", "look_up", "shrug", "think"]}
@@ -348,6 +355,7 @@ MOVES = {"happy": ["wave", "jump", "clap", "nod", "point"], "laugh": ["laugh", "
 def direct(lines: list[dict], shots: list[dict], who: dict, turn: int) -> list[dict]:
     """Corrects what a small model gets wrong, so every shot shows its line and the cuts keep moving."""
     before: dict[str, str] = {}
+    kinds, stay, known = {p["id"]: p.get("kind", "") for p in who["people"]}, 0, []
     ids = [p["id"] for p in who["people"]]
     last_cam, out = "", []
     for i, (ln, s) in enumerate(zip(lines, shots)):
@@ -361,6 +369,11 @@ def direct(lines: list[dict], shots: list[dict], who: dict, turn: int) -> list[d
         want = ([speaker] if speaker != NARRATOR else []) + named
         if speaker == NARRATOR and not named and not people and i and re.search(r"\b(I|me|my)\b", text):
             want.append(ME)
+        he, she = _said("he|his|him", text), _said("she|her|hers", text)
+        if speaker == NARRATOR and not named and (he or she) and not _said("I|me|my|we|our", text) and not any(a["id"] != ME for a in people):
+            sure = [p for p in reversed(known) if kinds[p] in (("boy", "man", "old_man") if he else ("girl", "woman", "old_woman"))]
+            if sure:  # "he" is whoever was last talked about, not the narrator
+                people, want = [], [sure[0]]
         for w in want:
             if w not in [x["id"] for x in people]:
                 people.append({"id": w, "action": "talk" if w == speaker else "idle", "emotion": "neutral" if i >= turn else "happy", "hold": "none"})
@@ -378,10 +391,17 @@ def direct(lines: list[dict], shots: list[dict], who: dict, turn: int) -> list[d
             if before.get(a["id"]) == a["action"] and a["action"] not in STILL:  # the same move twice in a row looks stuck
                 a["action"] = next(m for m in MOVES.get(a["emotion"], MOVES["neutral"]) if m != a["action"] and m != "talk")
         before = {a["id"]: a["action"] for a in people}
-        for pat, where in WHERE.items():  # words that fix the place
-            if _said(pat, seen_text) and s["place"] not in where:
-                s["place"] = where[0]
-                break
+        known += [a["id"] for a in people if a["id"] != ME] + named
+        told = next((where for words_ in (text, s.get("see", "")) for pat, where in WHERE.items() if _said(pat, words_)), None)
+        if told and s["place"] not in told:  # words that fix the place, the spoken ones first
+            s["place"] = told[0]
+        if s["place"] == "black":
+            s["place"] = out[-1]["place"] if out else "street"
+        stay = stay + 1 if out and out[-1]["place"] == s["place"] else 1
+        if stay > 3 and not told and speaker == NARRATOR and s["place"] in NEAR:  # four shots in one room feels stuck
+            s["place"], stay = NEAR[s["place"]][i % 3], 1
+        if s["feature"] in ROOMY and s["place"] not in OUTDOORS:
+            s["feature"] = "none"
         seen = s["feature"] != "none" or any(a["hold"] != "none" for a in people)
         if not seen:
             for pat, item in SHOWN.items():
@@ -410,13 +430,13 @@ def direct(lines: list[dict], shots: list[dict], who: dict, turn: int) -> list[d
         out_here = s["place"] in OUTDOORS
         fx = s["effect"] if not (s["effect"] == "fireworks" and not out_here) else "sparkles"
         out.append({"speaker": speaker, "place": s["place"], "time": s["time"], "weather": who["season"], "crowd": i == 0 and out_here or bool(s.get("crowd")) and out_here or out_here and len(people) < 2 and _said("everyone|everybody|whole town|crowd|people|neighbou?rs", seen_text), "party": bool(s.get("party")), "cast": people,
-                    "feature": s["feature"], "feature_text": "", "hold_text": story.clean(s.get("writing") or "")[:36], "camera": cam, "effect": fx, "label": story.clean(s.get("label") or "")[:22], "sfx": s["sfx"]})
+                    "feature": s["feature"], "feature_text": "", "hold_text": story.clean(s.get("writing") or "")[:36], "camera": cam, "effect": fx, "label": story.clean(s.get("label") or "")[:22] if i and re.search(TIME_JUMP, s.get("label") or "", re.I) and _said(TIME_JUMP, text) else "", "sfx": s["sfx"]})
     return out
 
 
 def stage(llm: LLM, title: str, lines: list[dict], turn: int, who: dict, seed: int, report: Callable[[float, str], None]) -> list[dict]:
     ids = [p["id"] for p in who["people"]]
-    shot = _obj(see={"type": "string", "maxLength": 110}, place={"enum": PLACES}, cast=_list(_obj(id={"enum": ids}, action={"enum": ACTIONS}, emotion={"enum": EMOTIONS}, hold={"enum": PROPS}), 0, 3),
+    shot = _obj(see={"type": "string", "maxLength": 110}, place={"enum": PLACES[:-1]}, cast=_list(_obj(id={"enum": ids}, action={"enum": ACTIONS}, emotion={"enum": EMOTIONS}, hold={"enum": PROPS}), 0, 3),
                 feature={"enum": FEATURES}, camera={"enum": CAMERAS}, effect={"enum": EFFECTS}, sfx={"enum": SOUNDS},
                 label={"type": "string", "maxLength": 20}, writing={"type": "string", "maxLength": 34})
     whole = "\n".join(f"{i}. {x['who']}: {x['text']}" for i, x in enumerate(lines, 1))
@@ -427,7 +447,7 @@ def stage(llm: LLM, title: str, lines: list[dict], turn: int, who: dict, seed: i
         before = shots[-1] if shots else None
         note = f"\nLine {start} was staged in {before['place']}, with {', '.join(a['id'] for a in before['cast']) or 'nobody'}. Picture: {before['see']}" if before else ""
         k = len(shots)
-        got = llm.ask(DIRECTOR, f"""Script "{title}":
+        question = f"""Script "{title}":
 {whole}
 
 Cast: {', '.join(f"{p['id']} ({p['kind'].replace('_', ' ')})" for p in who['people'])}. "{ME}" is the narrator as seen on screen.
@@ -446,9 +466,14 @@ Stage lines {start + 1} to {start + len(part)}, one shot each, in order:
 - camera: change it every line. close for feelings, wide for a new place, detail for an object, push_in for a big moment.
 - effect and sfx: only when they help the line, otherwise none. memory for the past.
 - label: a short title on screen only when time jumps, such as "3 years later". Usually empty.
-- writing: the words on a letter, sign or calendar that is shown. Usually empty.""",
-                      _obj(shots=_list(shot, len(part), len(part))), seed + 50 + start, 0.45, 260 * len(part),
-                      lambda n, k=k: report(0.25 + 0.75 * min(1, (k + min(len(part), n / 430)) / len(lines)), f"Staging line {min(len(lines), k + 1 + min(len(part) - 1, n // 430))} of {len(lines)}"))["shots"]
+- writing: the words on a letter, sign or calendar that is shown. Usually empty."""
+        for attempt in range(2):
+            got = llm.ask(DIRECTOR, question, _obj(shots=_list(shot, len(part), len(part))), seed + 50 + start + attempt * 7, 0.45 + 0.3 * attempt, 260 * len(part),
+                          lambda n, k=k: report(0.25 + 0.75 * min(1, (k + min(len(part), n / 430)) / len(lines)), f"Staging line {min(len(lines), k + 1 + min(len(part) - 1, n // 430))} of {len(lines)}"))["shots"]
+            seen = [x["see"].strip().lower() for x in shots + got]
+            if len(set(seen)) == len(seen):
+                break
+            question += "\n\nYour last answer described the same picture twice. Every line needs its own picture."
         shots += got
     for ln, s in zip(lines, shots):
         said = f"{ln['text']} {s['see']}"
