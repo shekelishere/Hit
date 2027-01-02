@@ -97,7 +97,7 @@ for (const width of [360, 390, 430]) {
     let stale = true
     for (let i = 0; i < 20 && stale; i++) { await page.waitForTimeout(500); stale = (await pc(`/projects/${done.id}`)).video.stale }
     ok('undoing the edit makes the video current again', !stale)
-    await page.getByRole('button', { name: 'Close' }).tap()
+    await page.getByRole('button', { name: 'Close', exact: true }).tap()
 
     await page.getByRole('button', { name: 'Watch full screen' }).first().tap()
     await page.waitForFunction(() => document.querySelector('.player video')?.currentTime > 0.4, null, { timeout: 15000 })

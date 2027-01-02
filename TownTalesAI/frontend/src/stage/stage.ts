@@ -186,6 +186,11 @@ export class Stage {
     if (c === 'orbit') yaw += mix(-0.38, 0.38, e)
     if (into < 0.22 && c !== 'pull_out') see *= 1 + 0.05 * (1 - into / 0.22) ** 2 // each cut lands with a small settle
     yaw += Math.sin(t * 0.9 + n) * 0.008; x += Math.sin(t * 1.3 + n) * 0.025; y += Math.sin(t * 1.1 + n * 2) * 0.03
+    const cap = this.script.subtitles
+    if (cap.on && cap.y > 0.45 && !lying && (f || b.shot.crowd) && !['high', 'detail', 'behind'].includes(c)) { // keep the faces above the caption
+      const face = clamp(cap.y - 0.035 - 0.9 / see, 0.2, 0.5)
+      y = Math.min(y, headY - (0.5 - face) * see)
+    }
     this.see = see; const dist = see / V; const cp = Math.cos(pitch)
     this.cam.position.set(x + Math.sin(yaw) * dist * cp, Math.max(0.5, y + Math.sin(pitch) * dist), z + Math.cos(yaw) * dist * cp); this.cam.lookAt(x, y, z)
     if (b.scenery.inside) this.cam.position.z = Math.max(-3.6, this.cam.position.z)
