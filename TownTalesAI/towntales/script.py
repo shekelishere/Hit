@@ -448,7 +448,7 @@ Stage lines {start + 1} to {start + len(part)}, one shot each, in order:
 - label: a short title on screen only when time jumps, such as "3 years later". Usually empty.
 - writing: the words on a letter, sign or calendar that is shown. Usually empty.""",
                       _obj(shots=_list(shot, len(part), len(part))), seed + 50 + start, 0.45, 260 * len(part),
-                      lambda n, k=k: report(0.25 + 0.75 * min(1, (k + min(size, n / 330)) / len(lines)), f"Staging line {min(len(lines), k + 1 + n // 330)} of {len(lines)}"))["shots"]
+                      lambda n, k=k: report(0.25 + 0.75 * min(1, (k + min(len(part), n / 430)) / len(lines)), f"Staging line {min(len(lines), k + 1 + min(len(part) - 1, n // 430))} of {len(lines)}"))["shots"]
         shots += got
     for ln, s in zip(lines, shots):
         said = f"{ln['text']} {s['see']}"

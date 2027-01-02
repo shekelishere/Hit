@@ -14,6 +14,7 @@ import os
 import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -47,6 +48,11 @@ def browser() -> str | None:
 
 class _Server(ThreadingHTTPServer):
     daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        """The browser drops its connections when it is closed at the end, which is not worth a traceback."""
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
 
     def __init__(self, job: dict, stills: dict[str, Path], lanes: int):
         super().__init__(("127.0.0.1", 0), _Handler)
