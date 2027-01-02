@@ -21,7 +21,6 @@ await page.getByRole('navigation', { name: 'Main' }).waitFor()
 await page.goto(PHONE + '/create')
 if (process.argv[2]) await page.locator('#idea').fill(process.argv[2])
 await page.getByLabel('Length').selectOption('32')
-await page.getByLabel('Picture size').selectOption('draft')
 await page.getByRole('button', { name: /Write this story|Invent a story/ }).tap()
 await page.waitForURL(/\/project\//)
 const id = page.url().split('/project/')[1].split(/[?#]/)[0]
