@@ -120,6 +120,13 @@ const BIG: Record<string, (text: string) => G> = {
   candles: () => group(...Array.from({ length: 9 }, (_, i) => at(HAND.candle(''), (i % 5 - 2) * 0.7, 0.5 + (i % 2) * 0.1, Math.floor(i / 5) * 0.8))),
   boxes: () => group(at(box(2, 1.7, 1.8, '#c99a62', 0.05), 0, 0.85, 0), at(box(1.5, 1.3, 1.4, '#d9ae78', 0.05), 0.2, 2.35, 0, 0, 0.3), at(box(1.3, 1.2, 1.3, '#c99a62', 0.05), 1.8, 0.6, 0.3, 0, -0.3)),
   gifts: () => group(...[[0, 0, 0, 1.5], [1.4, 0, 0.3, 1.1], [-1.3, 0, 0.3, 1.2], [0.2, 1.24, 0, 1.0]].map(([x, y, z, s]) => { const g = HAND.gift(''); g.position.set(x, y + 0.42 * s, z); g.scale.setScalar(s); return g })),
+  flower_patch: () => group(...Array.from({ length: 34 }, (_, i) => { const r = 0.35 + Math.sqrt(i) * 0.42, a = i * 2.4, h = 0.7 + (i * 7 % 5) * 0.17; return at(group(at(cyl(0.05, 0.05, h, '#3f9a55'), 0, h / 2, 0), at(petals(['#ff6f91', '#ffd24a', '#8a6fe0', '#ff8f4a', '#ffffff'][i % 5], 0.17), 0, h, 0)), Math.cos(a) * r, 0, Math.sin(a) * r * 0.6) })),
+  rock: () => group(at(box(3.6, 2.2, 2.6, '#3b4050', 0.6), 0, 0.9, 0, 0, 0.3, 0.06), at(box(2.2, 2.0, 2.0, '#4a5063', 0.55), 0.7, 2.2, -0.2, 0, -0.4, -0.1), at(box(1.6, 1.0, 1.4, '#333847', 0.4), -1.9, 0.4, 0.8, 0, 0.7)),
+  vines: () => group(...Array.from({ length: 5 }, (_, k) => Array.from({ length: 13 }, (_, i) => at(ball(0.3 + (i % 3) * 0.07, ['#2f9a4f', '#3fb061', '#27823f'][(i + k) % 3]), (k - 2) * 0.85 + Math.sin(i * 0.9 + k) * 0.36, 0.3 + i * 0.42, Math.cos(i * 1.1 + k) * 0.3))).flat(), ...Array.from({ length: 9 }, (_, i) => at(petals(['#ff6f91', '#ffd24a', '#ffffff'][i % 3], 0.17), (i * 1.7) % 4 - 1.9, 1 + i * 0.5, 0.55))),
+  ladder: () => at(group(...[-1, 1].map((s) => at(box(0.18, 7.4, 0.18, wood, 0.05), s * 0.7, 3.7, 0)), ...Array.from({ length: 9 }, (_, i) => at(box(1.4, 0.14, 0.16, wood, 0.04), 0, 0.6 + i * 0.78, 0))), 0, 0, 0, -0.12),
+  lamp_post: () => group(at(cyl(0.14, 0.2, 5.2, '#2f3548'), 0, 2.6, 0), at(box(0.9, 1.1, 0.9, mat('#ffd98a', { glow: 1.1 }), 0.1), 0, 5.6, 0), at(cone(0.75, 0.5, '#2f3548', 4), 0, 6.4, 0, 0, PI / 4)),
+  star: () => at(slab(Array.from({ length: 10 }, (_, i) => { const r = i % 2 ? 0.62 : 1.4, a = PI / 2 + i * PI / 5; return [Math.cos(a) * r, Math.sin(a) * r] as [number, number] }), 0.5, mat('#ffe27a', { glow: 0.9 }), 0.1), 0, 1.5, 0, -0.15, 0.25, 0.12),
+  moon: () => at(ball(1.5, mat('#fff3c4', { glow: 0.7 })), 0, 4.6, -0.6),
   wall_clock: () => at(clock(1.3), 0, 6, 0), bench: () => group(at(box(4.4, 0.2, 1.3, wood, 0.05), 0, 1.5, 0), at(box(4.4, 1.1, 0.2, wood, 0.05), 0, 2.5, -0.6), ...[-1.8, 1.8].map((x) => at(box(0.25, 1.5, 1.2, '#39404e', 0.05), x, 0.75, 0))),
 }
 export const FEATURES = Object.keys(BIG)

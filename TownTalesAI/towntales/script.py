@@ -27,7 +27,8 @@ EMOTIONS = ["happy", "laugh", "calm", "neutral", "sad", "cry", "shock", "worried
 PROPS = ["none", "letter", "photo", "phone", "book", "flower", "flowers", "cup", "candle", "lantern", "key", "gift", "cake", "balloon", "umbrella", "teddy", "pizza", "ice_cream", "apple",
          "bread", "broom", "suitcase", "bag", "sign", "calendar", "bell", "camera", "watch", "clock", "radio", "coin", "medicine", "map", "microphone", "hammer", "fish", "egg", "crown", "heart"]
 FEATURES = ["none", "fridge", "tv", "piano", "record_player", "mirror", "bathtub", "door", "grave", "tree", "christmas_tree", "car", "ice_cream_truck", "bus", "phone_booth", "telephone", "well",
-            "statue", "table", "birthday_table", "empty_chair", "armchair", "bed", "crib", "dog", "cat", "snowman", "scarecrow", "boat", "rocket", "mailbox", "candles", "boxes", "gifts", "bench"]
+            "statue", "table", "birthday_table", "empty_chair", "armchair", "bed", "crib", "dog", "cat", "snowman", "scarecrow", "boat", "rocket", "mailbox", "candles", "boxes", "gifts", "bench",
+            "flower_patch", "rock", "vines", "ladder", "lamp_post", "star", "moon"]
 CAMERAS = ["wide", "medium", "close", "over_shoulder", "low", "high", "detail", "behind", "push_in", "pull_out", "orbit"]
 EFFECTS = ["none", "glow", "hearts", "confetti", "sparkles", "music", "fireworks", "zzz", "question", "surprise", "anger", "bubbles", "steam", "cold", "dust", "flash", "memory", "ghost", "dark", "rewind"]
 SOUNDS = ["none", "pop", "ding", "boing", "chime", "whoosh", "applause", "phone_ring", "bark", "meow", "splash", "tick", "magic", "heartbeat", "door_creak", "knock", "footsteps", "bell", "wind_gust", "thunder", "boom", "whisper", "static"]
@@ -189,6 +190,7 @@ What is found out: {plan['turn']}
 Final line: {plan['last_line']}
 
 Write the script in the same rhythm as the examples, sharing no events, objects or wording with them.
+- Every joke shows the rule really happening to that person.
 - "opening": {funny} to {funny + 2} lines. The rule, then the two jokes. The people in the jokes say something silly themselves.
 - "heart": {count - funny - 1} to {count - funny + 2} lines. The narrator's own story, step by step, up to the final line.
 - who is "Narrator" for the voice over the pictures, "Me" when the narrator speaks inside the scene, or a one-word name. At least four lines are spoken by other people or Me. Each of those is under 9 words.
@@ -255,10 +257,41 @@ def avatar(c: dict) -> dict:
             "extra": extra, "build": BUILDS[kind]}
 
 
-PERSON = dict(kind={"enum": KINDS}, skin={"enum": list(SKINS)}, hair={"enum": HAIR}, hair_color={"enum": list(HAIR_COLORS)}, top={"enum": list(COLORS)}, pattern={"enum": PATTERNS},
-              bottom={"enum": BOTTOMS}, bottom_color={"enum": list(COLORS)}, extra=_list({"enum": EXTRAS}, 0, 2))
 KIN = {"mum": "woman", "mom": "woman", "mother": "woman", "dad": "man", "father": "man", "grandad": "old_man", "granddad": "old_man", "grandpa": "old_man", "grandma": "old_woman",
-       "granny": "old_woman", "nana": "old_woman", "sister": "girl", "brother": "boy", "aunt": "woman", "uncle": "man", "girl": "girl", "boy": "boy"}
+       "granny": "old_woman", "gran": "old_woman", "nan": "old_woman", "nana": "old_woman", "sister": "girl", "brother": "boy", "aunt": "woman", "uncle": "man", "girl": "girl", "boy": "boy",
+       "kid": "boy", "child": "girl", "son": "boy", "daughter": "girl", "wife": "woman", "husband": "man", "mayor": "man", "teacher": "woman", "baker": "man", "fisherman": "old_man",
+       "sailor": "old_man", "captain": "old_man", "ferryman": "old_man", "postman": "man", "doctor": "woman", "nurse": "woman", "policeman": "man", "clerk": "man", "stranger": "man"}
+DRESS = {  # what makes a job readable at a glance
+    "mayor": ["mustache", "tie", "badge"], "teacher": ["glasses"], "baker": ["chef_hat", "apron"], "chef": ["chef_hat", "apron"], "cook": ["chef_hat", "apron"], "fisherman": ["sailor_hat", "beard"],
+    "sailor": ["sailor_hat", "beard"], "captain": ["sailor_hat", "beard"], "ferryman": ["beard", "scarf"], "postman": ["cap", "backpack"], "doctor": ["stethoscope", "glasses"], "nurse": ["stethoscope"],
+    "policeman": ["police_hat", "badge"], "clerk": ["glasses", "tie"], "farmer": ["suspenders", "beard"], "singer": ["headphones"], "king": ["crown", "beard"], "queen": ["crown"]}
+WARDROBE = {  # hair, hair colors, patterns, bottoms, small extras that suit each kind
+    "boy": (["spiky", "side", "short", "curly"], ["brown", "black", "blond", "ginger"], ["stripes", "star", "band", "plain"], ["trousers", "shorts"], ["freckles", "glasses", "cap", "backpack", "headphones"]),
+    "girl": (["pigtails", "ponytail", "bob", "curly", "long"], ["brown", "black", "blond", "ginger"], ["heart", "stripes", "star", "plain"], ["skirt", "trousers", "shorts"], ["bow", "freckles", "glasses", "scarf"]),
+    "man": (["short", "side", "curly"], ["brown", "black", "ginger"], ["buttons", "vest", "plain", "band"], ["trousers"], ["mustache", "beard", "glasses", "suspenders"]),
+    "woman": (["long", "bob", "bun", "ponytail", "curly"], ["brown", "black", "blond", "ginger"], ["plain", "band", "buttons", "heart"], ["skirt", "trousers", "dress"], ["scarf", "glasses", "apron"]),
+    "old_man": (["balding", "side", "balding"], ["white", "grey"], ["vest", "buttons", "stripes"], ["trousers"], ["glasses", "beard", "mustache", "suspenders"]),
+    "old_woman": (["bun", "curly", "bob"], ["white", "grey"], ["buttons", "heart", "plain"], ["dress", "skirt"], ["glasses", "scarf", "apron"]),
+    "creature": (["none", "spiky"], ["black"], ["plain", "stripes"], ["shorts"], ["big_nose", "scarf"])}
+
+
+def dress(ids: list[str], kinds: dict[str, str], seed: int) -> list[dict]:
+    """Gives everyone a look of their own: one top color and hair shape each, job clothes where a name is a job, one skin tone per family."""
+    rng = random.Random(seed)
+    tops = rng.sample([c for c in COLORS if c not in ("black", "grey", "brown")], len(COLORS) - 3) + ["brown", "grey"]
+    family, hairs, people = rng.choice(["fair", "peach", "peach", "tan", "brown", "dark"]), set(), []
+    for i, pid in enumerate(ids):
+        kind = kinds[pid]
+        hair, hair_colors, patterns, bottoms, bits = WARDROBE[kind]
+        job = DRESS.get(pid.lower())
+        free = [h for h in hair if h not in hairs] or hair
+        look = {"kind": kind, "skin": "fuzzy" if kind == "creature" else family if pid == ME or pid.lower() in KIN and job is None else rng.choice(["fair", "peach", "tan", "brown", "dark"]),
+                "hair": "balding" if pid == "Mayor" and kind == "man" else rng.choice(free), "hair_color": "grey" if pid == "Mayor" else rng.choice(hair_colors), "top": tops[i % len(tops)],
+                "pattern": rng.choice(patterns), "bottom": rng.choice(bottoms), "extra": job or (rng.sample(bits, 1) if rng.random() < 0.6 else [])}
+        look["bottom_color"] = rng.choice([c for c in ("navy", "brown", "grey", "blue", "purple") if c != look["top"]])
+        hairs.add(look["hair"])
+        people.append({"id": pid, "kind": kind, "avatar": avatar(look), "color": CAPTIONS[i % len(CAPTIONS)], "look": ""})
+    return people
 
 
 def cast(llm: LLM, title: str, lines: list[dict], seed: int) -> dict:
@@ -268,71 +301,58 @@ def cast(llm: LLM, title: str, lines: list[dict], seed: int) -> dict:
 {text}
 
 Cast it.
-- others: up to three more people who are talked about and must be seen but never speak, as one-word names. Not the narrator, not animals or things. Often empty.
-- season: the one kind of weather for the whole film.
+- others: up to three more people who are talked about and must be seen but never speak, as the one word the script calls them. Not the narrator, not animals or things. Often empty.
+- season: the one kind of weather for the whole film. none unless the story needs it.
 - time: the time of day most of it happens.""",
-                _obj(others=_list({"type": "string", "maxLength": 14}, 0, 3), season={"enum": WEATHER}, time={"enum": TIMES}), seed, 0.4, 120)
+                _obj(others=_list({"type": "string", "maxLength": 14}, 0, 3), season={"enum": WEATHER}, time={"enum": TIMES}), seed, 0.3, 120)
     ids = [ME, *speakers]
     for o in c["others"]:
         n = name(o)
-        if n not in ids and n != NARRATOR and n.lower() in text.lower() and len(ids) < 7:
+        if n not in ids and n != NARRATOR and _said(re.escape(n), text) and len(ids) < 7:
             ids.append(n)
-    looks = llm.ask(DIRECTOR, f"""Script "{title}":
+    unsure = [p for p in ids if p.lower() not in KIN]
+    got = llm.ask(DIRECTOR, f"""Script "{title}":
 {text}
 
-Dress the cast: {', '.join(ids)}. "{ME}" is the narrator. Give each one, in that order, a look that shows who they are at a glance: their job, age and character.
-Everyone needs a different color top and a different hair shape. Use extras for jobs and habits, such as an apron and chef hat for a baker. "fuzzy" skin is only for creatures.""",
-                    _obj(people=_list(_obj(**PERSON), len(ids), len(ids))), seed + 3, 0.7, 150 * len(ids))["people"]
-    people, tops, hairs = [], set(), set()
-    for i, (pid, look) in enumerate(zip(ids, looks)):
-        look["kind"] = KIN.get(pid.lower(), look["kind"])
-        if look["kind"] != "creature" and look["skin"] == "fuzzy":
-            look["skin"] = "peach"
-        if look["kind"] in ("boy", "man", "old_man"):
-            if look["bottom"] in ("skirt", "dress"):
-                look["bottom"] = "trousers"
-            if look["hair"] in ("pigtails", "bun", "ponytail", "bob"):
-                look["hair"] = "short"
-        else:
-            look["extra"] = [e for e in look["extra"] if e not in ("mustache", "beard")] if look["kind"] != "creature" else look["extra"]
-            if look["hair"] in ("balding", "none") and look["kind"] != "creature":
-                look["hair"] = "long"
-        if look["kind"].startswith("old"):
-            look["hair_color"] = "white" if look["hair_color"] not in ("grey", "white") else look["hair_color"]
-        elif look["kind"] in ("boy", "girl") and look["hair_color"] in ("grey", "white"):
-            look["hair_color"] = "brown"
-        if look["top"] in tops:
-            look["top"] = next((t for t in COLORS if t not in tops and t != look["bottom_color"]), look["top"])
-        if look["top"] == look["bottom_color"] and look["bottom"] != "dress":
-            look["bottom_color"] = "navy" if look["top"] != "navy" else "grey"
-        if look["hair"] in hairs and look["kind"] in ("boy", "man"):
-            look["hair"] = next((h for h in ("spiky", "side", "short", "curly") if h not in hairs), look["hair"])
-        tops.add(look["top"])
-        hairs.add(look["hair"])
-        people.append({"id": pid, "kind": look["kind"], "avatar": avatar(look), "color": CAPTIONS[i % len(CAPTIONS)], "look": ""})
-    return {"people": people, "season": c["season"], "time": c["time"]}
+"{ME}" is the narrator, as seen on screen during the story. What is each of these people: {', '.join(unsure)}? Use creature only for somebody who is not human.""",
+                  _obj(**{p: {"enum": KINDS} for p in unsure}), seed + 3, 0.2, 40 + 14 * len(unsure))
+    kinds = {p: KIN.get(p.lower()) or got[p] for p in ids}
+    season = c["season"] if c["season"] == "none" or _said({"snow": "snow|winter|christmas|ice|frozen", "rain": "rain|rains|storm|wet|umbrella", "leaves": "autumn|leaves|fall", "fog": "fog|mist"}[c["season"]], text) else "none"
+    return {"people": dress(ids, kinds, seed), "season": season, "time": c["time"]}
 
 
 # --- staging ---
 def _said(word: str, text: str) -> bool:
-    return bool(re.search(rf"\b{word}\b", text, re.I))
+    return bool(re.search(rf"\b(?:{word})\b", text, re.I))
 
 
 SHOWN = {  # words that should be seen when they are said: word -> (list it belongs to, item)
     "fridge": "fridge", "television|tv": "tv", "piano": "piano", "record": "record_player", "mirror": "mirror", "bath|bathtub": "bathtub", "grave|tombstone": "grave", "truck": "ice_cream_truck",
     "bus": "bus", "car": "car", "telephone": "telephone", "phone booth": "phone_booth", "well": "", "statue": "statue", "dog|puppy": "dog", "cat|kitten": "cat", "snowman|snowmen": "snowman",
-    "scarecrow": "scarecrow", "boat": "boat", "rocket": "rocket", "mailbox": "mailbox", "crib": "crib", "empty chair": "empty_chair", "christmas tree": "christmas_tree"}
-HELD = {"letter|note|label": "letter", "photo|picture": "photo", "phone": "phone", "book": "book", "flowers": "flowers", "flower": "flower", "candle": "candle", "lantern": "lantern", "key": "key", "gift|present": "gift",
+    "scarecrow": "scarecrow", "boat": "boat", "rocket": "rocket", "mailbox": "mailbox", "crib": "crib", "empty chair": "empty_chair", "flowers|blossoms": "flower_patch", "vines|jungle": "vines", "rock|rocks": "rock", "ladder": "ladder", "star|stars": "star", "moon": "moon", "tree|trees": "tree", "suitcases|boxes": "boxes",
+    "lamp|lamps|streetlight": "lamp_post", "bench": "bench", "bed": "bed", "door|doors": "door", "table": "table", "armchair": "armchair", "christmas tree": "christmas_tree"}
+HELD = {"letter|note|label": "letter", "photo|picture": "photo", "phone": "phone", "book": "book", "flowers": "flowers", "flower": "flower", "candle": "candle", "lantern": "lantern", "key": "key", "soup|tea|cup": "cup", "gift|present": "gift",
         "cake": "cake", "balloon": "balloon", "umbrella": "umbrella", "teddy": "teddy", "pizza|pizzas": "pizza", "ice cream": "ice_cream", "apple": "apple", "bread": "bread", "suitcase": "suitcase", "map": "map",
-        "watch": "watch", "radio": "radio", "coin|coins": "coin", "fish|goldfish": "fish", "crown": "crown", "calendar": "calendar", "camera": "camera", "broom": "broom", "egg|eggs": "egg"}
+        "watch": "watch", "radio": "radio", "coin|coins": "coin", "fish|goldfish": "fish", "crown": "crown", "calendar": "calendar", "camera": "camera", "broom": "broom", "bag": "bag", "teddy bear|toy": "teddy", "medicine": "medicine", "egg|eggs": "egg"}
+
+
+ROOMY = {"rock", "moon", "lamp_post", "boat", "bus", "car", "tree"}  # never indoors
+STILL = {"talk", "sit", "lie", "sleep", "kneel", "hug", "idle"}
+WHERE = {"at sea|ship|boat|boats|shore|beach|ocean": ["beach", "lake"], "graveyard|cemetery|gravestone": ["graveyard", "church"], "hospital": ["hospital"], "classroom": ["classroom", "school_hall"],
+         "attic": ["attic"], "garden": ["park", "porch", "farm"], "kitchen": ["kitchen"], "roof|rooftop": ["rooftop"], "train|platform": ["station"], "forest|woods": ["forest"]}
+MOVES = {"happy": ["wave", "jump", "clap", "nod", "point"], "laugh": ["laugh", "clap", "jump", "point"], "love": ["open_arms", "wave", "nod"], "tender": ["look_up", "nod", "look_down"], "calm": ["nod", "look_up", "think"],
+         "sad": ["look_down", "kneel", "cry", "sit"], "cry": ["cry", "kneel", "look_down"], "shock": ["shock", "point", "no"], "scared": ["shiver", "shock", "look_up"], "worried": ["think", "look_up", "shrug"],
+         "angry": ["no", "point", "shrug"], "smug": ["bow", "shrug", "nod"], "wink": ["point", "nod", "wave"], "sleepy": ["sit", "nod", "look_down"], "neutral": ["nod", "look_up", "shrug", "think"]}
 
 
 def direct(lines: list[dict], shots: list[dict], who: dict, turn: int) -> list[dict]:
     """Corrects what a small model gets wrong, so every shot shows its line and the cuts keep moving."""
+    before: dict[str, str] = {}
     ids = [p["id"] for p in who["people"]]
     last_cam, out = "", []
     for i, (ln, s) in enumerate(zip(lines, shots)):
         text, speaker = ln["text"], ln["who"]
+        seen_text = f"{text} {s.get('see', '')}"
         people = []
         for a in s["cast"]:
             if a["id"] in ids and a["id"] not in [x["id"] for x in people]:
@@ -353,15 +373,24 @@ def direct(lines: list[dict], shots: list[dict], who: dict, turn: int) -> list[d
                 a["action"] = "open_arms"
             if a["emotion"] in ("neutral", "blank") and i < turn:
                 a["emotion"] = "happy"
+            if i >= turn and a["action"] in ("clap", "cheer", "dance", "cartwheel") and a["emotion"] in ("sad", "cry", "worried", "scared", "tender"):
+                a["action"] = "idle"
+            if before.get(a["id"]) == a["action"] and a["action"] not in STILL:  # the same move twice in a row looks stuck
+                a["action"] = next(m for m in MOVES.get(a["emotion"], MOVES["neutral"]) if m != a["action"] and m != "talk")
+        before = {a["id"]: a["action"] for a in people}
+        for pat, where in WHERE.items():  # words that fix the place
+            if _said(pat, seen_text) and s["place"] not in where:
+                s["place"] = where[0]
+                break
         seen = s["feature"] != "none" or any(a["hold"] != "none" for a in people)
         if not seen:
             for pat, item in SHOWN.items():
-                if item and _said(f"(?:{pat})", text):
+                if item and (_said(pat, text) or _said(pat, s.get("see", ""))) and (item not in ROOMY or s["place"] in OUTDOORS):
                     s["feature"] = item
                     break
             else:
                 for pat, item in HELD.items():
-                    if _said(f"(?:{pat})", text) and people:
+                    if (_said(pat, text) or _said(pat, s.get("see", ""))) and people:
                         people[0]["hold"] = item
                         if people[0]["action"] in ("idle", "talk"):
                             people[0]["action"] = "offer" if i % 2 else "hold_up"
@@ -380,15 +409,15 @@ def direct(lines: list[dict], shots: list[dict], who: dict, turn: int) -> list[d
         last_cam = cam
         out_here = s["place"] in OUTDOORS
         fx = s["effect"] if not (s["effect"] == "fireworks" and not out_here) else "sparkles"
-        out.append({"speaker": speaker, "place": s["place"], "time": s["time"], "weather": who["season"], "crowd": bool(s["crowd"]) and out_here or i == 0, "party": bool(s.get("party")), "cast": people,
+        out.append({"speaker": speaker, "place": s["place"], "time": s["time"], "weather": who["season"], "crowd": i == 0 and out_here or bool(s.get("crowd")) and out_here or out_here and len(people) < 2 and _said("everyone|everybody|whole town|crowd|people|neighbou?rs", seen_text), "party": bool(s.get("party")), "cast": people,
                     "feature": s["feature"], "feature_text": "", "hold_text": story.clean(s.get("writing") or "")[:36], "camera": cam, "effect": fx, "label": story.clean(s.get("label") or "")[:22], "sfx": s["sfx"]})
     return out
 
 
 def stage(llm: LLM, title: str, lines: list[dict], turn: int, who: dict, seed: int, report: Callable[[float, str], None]) -> list[dict]:
     ids = [p["id"] for p in who["people"]]
-    shot = _obj(place={"enum": PLACES}, time={"enum": TIMES}, cast=_list(_obj(id={"enum": ids}, action={"enum": ACTIONS}, emotion={"enum": EMOTIONS}, hold={"enum": PROPS}), 0, 3),
-                feature={"enum": FEATURES}, camera={"enum": CAMERAS}, effect={"enum": EFFECTS}, crowd={"type": "boolean"}, sfx={"enum": SOUNDS},
+    shot = _obj(see={"type": "string", "maxLength": 110}, place={"enum": PLACES}, cast=_list(_obj(id={"enum": ids}, action={"enum": ACTIONS}, emotion={"enum": EMOTIONS}, hold={"enum": PROPS}), 0, 3),
+                feature={"enum": FEATURES}, camera={"enum": CAMERAS}, effect={"enum": EFFECTS}, sfx={"enum": SOUNDS},
                 label={"type": "string", "maxLength": 20}, writing={"type": "string", "maxLength": 34})
     whole = "\n".join(f"{i}. {x['who']}: {x['text']}" for i, x in enumerate(lines, 1))
     shots: list[dict] = []
@@ -396,7 +425,7 @@ def stage(llm: LLM, title: str, lines: list[dict], turn: int, who: dict, seed: i
     for start in range(0, len(lines), size):
         part = lines[start:start + size]
         before = shots[-1] if shots else None
-        note = f"\nLine {start} was staged in {before['place']} at {before['time']}, with {', '.join(a['id'] for a in before['cast']) or 'nobody'}." if before else ""
+        note = f"\nLine {start} was staged in {before['place']}, with {', '.join(a['id'] for a in before['cast']) or 'nobody'}. Picture: {before['see']}" if before else ""
         k = len(shots)
         got = llm.ask(DIRECTOR, f"""Script "{title}":
 {whole}
@@ -404,19 +433,26 @@ def stage(llm: LLM, title: str, lines: list[dict], turn: int, who: dict, seed: i
 Cast: {', '.join(f"{p['id']} ({p['kind'].replace('_', ' ')})" for p in who['people'])}. "{ME}" is the narrator as seen on screen.
 Most of it happens at {who['time']}.{note}
 
+Here is how a good director staged three lines of another film, "In this town, lies make your nose bleed glitter":
+"Mum: I love your drawing!" -> see "Mum holds up a messy drawing with a big smile while glitter pours out." place kitchen, Mum hold_up smug holding photo, Me shock, feature fridge, camera medium, effect confetti, sfx magic
+"That night she told me she felt fine." -> see "Mum lies in a hospital bed and smiles. I kneel beside her." place hospital, Mum lie tender, Me kneel worried, feature none, camera close, effect none, sfx none
+"The floor was covered in glitter." -> see "I stand alone by the empty bed, looking at the shining floor." place hospital, Me look_down cry, feature bed, camera high, effect sparkles, sfx chime
+
 Stage lines {start + 1} to {start + len(part)}, one shot each, in order:
-- place: where this line happens. Stay in the same place while the scene continues. Jokes each get their own place.
-- cast: everyone on screen, at most three, with what each does and feels right then. Whoever speaks must be there. The narrator's words are shown with the people they are about. hold is what is in their hand.
-- feature: one big thing standing in the scene if the line needs it, or none.
+- see: the picture in one plain sentence. Show exactly what the line says: the named thing, the named place, the people doing it. Every shot shows something new.
+- place: the place in that sentence. Stay there while the scene continues. Jokes each get their own place.
+- cast: only the people in that sentence, each with what they do and feel. Whoever speaks must be there. Leave out anybody the line is not about. hold is what is in their hand.
+- feature: the one big thing in that sentence, or none.
 - camera: change it every line. close for feelings, wide for a new place, detail for an object, push_in for a big moment.
-- effect: only when it helps the line. memory for the past. Otherwise none.
-- crowd: true only if townspeople are watching.
-- sfx: a sound that fits, or none.
+- effect and sfx: only when they help the line, otherwise none. memory for the past.
 - label: a short title on screen only when time jumps, such as "3 years later". Usually empty.
 - writing: the words on a letter, sign or calendar that is shown. Usually empty.""",
-                      _obj(shots=_list(shot, len(part), len(part))), seed + 50 + start, 0.6, 230 * len(part),
+                      _obj(shots=_list(shot, len(part), len(part))), seed + 50 + start, 0.45, 260 * len(part),
                       lambda n, k=k: report(0.25 + 0.75 * min(1, (k + min(size, n / 330)) / len(lines)), f"Staging line {min(len(lines), k + 1 + n // 330)} of {len(lines)}"))["shots"]
         shots += got
+    for ln, s in zip(lines, shots):
+        said = f"{ln['text']} {s['see']}"
+        s["time"] = "night" if _said("night|midnight|moon|moonlight|stars?", said) else "sunset" if _said("evening|sunset|dusk", said) else "day" if _said("morning|noon", said) else who["time"]
     return direct(lines, shots, who, turn)
 
 
