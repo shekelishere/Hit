@@ -320,6 +320,9 @@ Cast it.
     for n, p in enumerate(ids):  # small models like monsters more than the script does
         if kinds[p] == "creature" and (p == ME or not _said("monster|creature|alien|ghost|troll|dragon|robot|goblin", text)):
             kinds[p] = ("boy", "girl")[(seed + n) % 2]
+    called = re.search(r"\b(?:you|I was|I am|I'm)\b[^.!?\n]{0,24}\b(boy|girl|lad|son|daughter)\b", text, re.I)
+    if called or _said("when I was (?:small|little|young)|my (?:sister|brother) and I|school", text) and kinds[ME].startswith("old"):
+        kinds[ME] = {"girl": "girl", "daughter": "girl"}.get(called[1].lower() if called else "", "boy")
     season = c["season"] if c["season"] == "none" or _said({"snow": "snow|winter|christmas|ice|frozen", "rain": "rain|rains|storm|wet|umbrella", "leaves": "autumn|leaves|fall", "fog": "fog|mist"}[c["season"]], text) else "none"
     return {"people": dress(ids, kinds, seed), "season": season, "time": c["time"]}
 
@@ -342,8 +345,10 @@ HELD = {"letter|note|label": "letter", "photo|picture": "photo", "phone": "phone
 ROOMY = {"rock", "moon", "lamp_post", "boat", "bus", "car", "tree", "well", "ice_cream_truck", "snowman", "scarecrow", "grave", "phone_booth"}  # never indoors
 STILL = {"talk", "sit", "lie", "sleep", "kneel", "hug", "idle"}
 WHERE = {"at sea|ship|boat|boats|shore|beach|ocean": ["beach", "lake"], "graveyard|cemetery|gravestone": ["graveyard", "church"], "hospital": ["hospital"], "classroom": ["classroom", "school_hall"],
-         "attic": ["attic"], "garden": ["park", "porch", "farm"], "kitchen": ["kitchen"], "roof|rooftop": ["rooftop"], "train|platform": ["station"], "forest|woods": ["forest"], "park": ["park"], "school": ["classroom", "school_hall"],
+         "attic": ["attic"], "stairs|staircase": ["living_room", "attic"], "black rock|rocks": ["beach", "lake"], "garden": ["park", "porch", "farm"], "kitchen": ["kitchen"], "roof|rooftop": ["rooftop"], "train|platform": ["station"], "forest|woods": ["forest"], "park": ["park"], "school": ["classroom", "school_hall"],
          "church": ["church", "graveyard"], "shop|store": ["shop"], "my house|at home": ["living_room", "kitchen", "bedroom", "porch", "attic"], "village|streets?": ["street", "town_square", "porch"]}
+RARE = {"clouds": "clouds?|sky|heaven|dream|dreams|fly|flew", "station": "station|train|platform|ticket|suitcase", "hospital": "ill|sick|hospital|doctor|nurse|bed|baby", "graveyard": "grave|buried|died|dead|funeral",
+        "stage": "stage|sing|song|concert|show|dance|piano"}  # places that need a reason
 NEAR = {"living_room": ["bedroom", "porch", "kitchen"], "kitchen": ["living_room", "porch", "bedroom"], "bedroom": ["porch", "living_room", "attic"], "street": ["porch", "park", "town_square"],
         "town_square": ["street", "park", "porch"], "park": ["street", "porch", "lake"], "classroom": ["school_hall", "street", "park"], "beach": ["lake", "street", "porch"]}
 TIME_JUMP = r"\d|later|ago|next|years?|months?|weeks?|days?|morning|night|summer|winter|spring|autumn|christmas|birthday|meanwhile"
@@ -374,6 +379,9 @@ def direct(lines: list[dict], shots: list[dict], who: dict, turn: int) -> list[d
             sure = [p for p in reversed(known) if kinds[p] in (("boy", "man", "old_man") if he else ("girl", "woman", "old_woman"))]
             if sure:  # "he" is whoever was last talked about, not the narrator
                 people, want = [], [sure[0]]
+        if i >= turn and speaker == NARRATOR and not named and _said("I|me|my", text) and not any(a["id"] == ME for a in people):
+            people = [a for a in people if a["id"] in known[-3:]][:1]  # the narrator's own story shows the narrator
+            want.insert(0, ME)
         for w in want:
             if w not in [x["id"] for x in people]:
                 people.append({"id": w, "action": "talk" if w == speaker else "idle", "emotion": "neutral" if i >= turn else "happy", "hold": "none"})
@@ -388,6 +396,8 @@ def direct(lines: list[dict], shots: list[dict], who: dict, turn: int) -> list[d
                 a["emotion"] = "happy"
             if i >= turn and a["action"] in ("clap", "cheer", "dance", "cartwheel") and a["emotion"] in ("sad", "cry", "worried", "scared", "tender"):
                 a["action"] = "idle"
+            if i >= turn and a["emotion"] in ("smug", "wink"):
+                a["emotion"] = "tender"
             if before.get(a["id"]) == a["action"] and a["action"] not in STILL:  # the same move twice in a row looks stuck
                 a["action"] = next(m for m in MOVES.get(a["emotion"], MOVES["neutral"]) if m != a["action"] and m != "talk")
         before = {a["id"]: a["action"] for a in people}
@@ -395,15 +405,16 @@ def direct(lines: list[dict], shots: list[dict], who: dict, turn: int) -> list[d
         told = next((where for words_ in (text, s.get("see", "")) for pat, where in WHERE.items() if _said(pat, words_)), None)
         if told and s["place"] not in told:  # words that fix the place, the spoken ones first
             s["place"] = told[0]
-        if s["place"] == "black":
+        if s["place"] == "black" or s["place"] in RARE and not told and not _said(RARE[s["place"]], seen_text) and not (out and out[-1]["place"] == s["place"]):
             s["place"] = out[-1]["place"] if out else "street"
         stay = stay + 1 if out and out[-1]["place"] == s["place"] else 1
-        if stay > 3 and not told and speaker == NARRATOR and s["place"] in NEAR:  # four shots in one room feels stuck
+        if stay > 3 and i < len(lines) - 3 and not told and speaker == NARRATOR and s["place"] in NEAR:  # four shots in one room feels stuck
             s["place"], stay = NEAR[s["place"]][i % 3], 1
-        if s["feature"] in ROOMY and s["place"] not in OUTDOORS:
+        missing = _said("no|never|without", text) and _said("flowers?|trees?|vines", text)  # "no flowers ever grow" shows none
+        if missing and s["feature"] in ("flower_patch", "vines", "tree") or s["feature"] in ROOMY and s["place"] not in OUTDOORS:
             s["feature"] = "none"
         seen = s["feature"] != "none" or any(a["hold"] != "none" for a in people)
-        if not seen:
+        if not seen and not missing:
             for pat, item in SHOWN.items():
                 if item and (_said(pat, text) or _said(pat, s.get("see", ""))) and (item not in ROOMY or s["place"] in OUTDOORS):
                     s["feature"] = item
@@ -426,11 +437,13 @@ def direct(lines: list[dict], shots: list[dict], who: dict, turn: int) -> list[d
             cam = "detail" if s["feature"] != "none" else "wide"
         if cam == last_cam:
             cam = next(c for c in (("close", "medium", "push_in") if hugging or people else ("wide", "pull_out", "low")) if c != last_cam)
+        if i == len(lines) - 1:
+            cam = "pull_out"  # the last line gets room around it
         last_cam = cam
         out_here = s["place"] in OUTDOORS
         fx = s["effect"] if not (s["effect"] == "fireworks" and not out_here) else "sparkles"
         out.append({"speaker": speaker, "place": s["place"], "time": s["time"], "weather": who["season"], "crowd": i == 0 and out_here or bool(s.get("crowd")) and out_here or out_here and len(people) < 2 and _said("everyone|everybody|whole town|crowd|people|neighbou?rs", seen_text), "party": bool(s.get("party")), "cast": people,
-                    "feature": s["feature"], "feature_text": "", "hold_text": story.clean(s.get("writing") or "")[:36], "camera": cam, "effect": fx, "label": story.clean(s.get("label") or "")[:22] if i and re.search(TIME_JUMP, s.get("label") or "", re.I) and _said(TIME_JUMP, text) else "", "sfx": s["sfx"]})
+                    "feature": s["feature"], "feature_text": "", "hold_text": "" if (s.get("writing") or "").strip().lower() in ("none", "empty", "n/a") else story.clean(s.get("writing") or "")[:36], "camera": cam, "effect": fx, "label": story.clean(s.get("label") or "")[:22] if i and re.search(TIME_JUMP, s.get("label") or "", re.I) and _said(TIME_JUMP, text) else "", "sfx": s["sfx"]})
     return out
 
 
