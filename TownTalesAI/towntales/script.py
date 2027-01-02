@@ -330,6 +330,8 @@ Cast it.
     called = re.search(r"\b(?:you|I was|I am|I'm)\b[^.!?\n]{0,24}\b(boy|girl|lad|son|daughter)\b", text, re.I)
     if called or _said("when I was (?:small|little|young)|my (?:sister|brother) and I|school", text) and kinds[ME].startswith("old"):
         kinds[ME] = {"girl": "girl", "daughter": "girl"}.get(called[1].lower() if called else "", "boy")
+    elif kinds[ME] in ("man", "woman") and any(p.lower() in KIN for p in ids) and not _said("my (?:wife|husband|son|daughter|kids?|children|boss|job)", text):
+        kinds[ME] = ("boy", "girl")[seed % 2]  # a story about Mum or Grandad is told by a child
     season = c["season"] if c["season"] == "none" or _said({"snow": "snow|winter|christmas|ice|frozen", "rain": "rain|rains|storm|wet|umbrella", "leaves": "autumn|leaves|fall", "fog": "fog|mist"}[c["season"]], text) else "none"
     return {"people": dress(ids, kinds, seed), "season": season, "time": c["time"]}
 
@@ -345,7 +347,7 @@ SHOWN = {  # words that should be seen when they are said: word -> (list it belo
     "scarecrow": "scarecrow", "boat": "boat", "rocket": "rocket", "mailbox": "mailbox", "crib": "crib", "empty chair": "empty_chair", "flowers|blossoms": "flower_patch", "vines|jungle": "vines", "rock|rocks": "rock", "ladder": "ladder", "star|stars": "star", "moon": "moon", "tree|trees": "tree", "suitcases|boxes": "boxes",
     "lamp|lamps|streetlight": "lamp_post", "bench": "bench", "bed": "bed", "door|doors": "door", "table": "table", "armchair": "armchair", "christmas tree": "christmas_tree"}
 HELD = {"letter|note|label": "letter", "photo|picture": "photo", "phone": "phone", "book": "book", "flowers": "flowers", "flower": "flower", "candle": "candle", "lantern": "lantern", "key": "key", "soup|tea|cup": "cup", "gift|present": "gift",
-        "cake": "cake", "balloon": "balloon", "umbrella": "umbrella", "teddy": "teddy", "pizza|pizzas": "pizza", "ice cream": "ice_cream", "apple": "apple", "bread": "bread", "suitcase": "suitcase", "map": "map",
+        "cake": "cake", "balloon": "balloon", "umbrella": "umbrella", "teddy": "teddy", "pizza|pizzas": "pizza", "ice cream": "ice_cream", "apple": "apple", "bread|crumbs": "bread", "suitcase": "suitcase", "map": "map",
         "watch": "watch", "radio": "radio", "coin|coins": "coin", "fish|goldfish": "fish", "crown": "crown", "calendar": "calendar", "camera": "camera", "broom": "broom", "bag": "bag", "teddy bear|toy": "teddy", "medicine": "medicine", "egg|eggs": "egg"}
 
 
