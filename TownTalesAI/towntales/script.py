@@ -172,7 +172,7 @@ Plan it. Work out the ending first, then check that a child could follow every s
 - last_line: the exact final sentence, under 13 words, doing what LAST LINE asks.
 - title: 2 to 5 words that give nothing away.""",
                    _obj(hook=STR, joke_one=STR, joke_two=STR, loved_one={"type": "string", "maxLength": 14}, want=STR, clue=STR, turn=STR, last_line={"type": "string", "maxLength": 85}, title=STR),
-                   seed, 0.8, 900, on_text=lambda n: report(0.06 + 0.24 * min(1, n / 3300), "Working out the twist"), think=2600)
+                   seed, 0.8, 900, on_text=lambda n: report(0.06 + 0.24 * min(1, n / 2500), "Working out the twist"), think=True)
     if topic.strip():  # the rule is the person's own, word for word
         plan["hook"] = f"In this town, {re.sub(r'^in this town,?\s*', '', topic.strip(), flags=re.I).rstrip('.')}."
     words, count = round(target * story.WORDS_PER_SECOND), max(11, round(target * story.WORDS_PER_SECOND / 7.1))

@@ -13,6 +13,9 @@ import httpx
 from . import config, engines, models
 
 
+THINK = 1400  # tokens of reasoning before the engine makes the model answer
+
+
 class LLM:
     def __init__(self, story_model: str, cancelled: Callable[[], bool] = lambda: False):
         f = models.BY_KEY[models.STORY_MODELS[story_model]["file"]]
@@ -27,7 +30,7 @@ class LLM:
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]
         self.log = open(config.LOGS / "story-engine.log", "w", encoding="utf-8", errors="replace")
-        cmd = [str(exe), "-m", str(self.model), "--host", "127.0.0.1", "--port", str(self.port),
+        cmd = [str(exe), "-m", str(self.model), "--host", "127.0.0.1", "--reasoning-budget", str(THINK), "--reasoning-budget-message", "\n\nI have thought enough. This is the story I will use.\n", "--port", str(self.port),
                "-c", "8192", "-np", "1", "-t", str(max(2, (os.cpu_count() or 4)))]
         self.proc = subprocess.Popen(cmd, stdout=self.log, stderr=subprocess.STDOUT, cwd=exe.parent, **config.popen_flags())
         deadline = time.time() + 300
@@ -56,13 +59,13 @@ class LLM:
         self.log.close()
 
     def ask(self, system: str, user: str, schema: dict, seed: int, temperature: float = 0.9,
-            max_tokens: int = 1800, on_text: Callable[[int], None] | None = None, think: int = 0) -> dict:
+            max_tokens: int = 1800, on_text: Callable[[int], None] | None = None, think: bool = False) -> dict:
         """One JSON answer, constrained by grammar. on_text receives characters written so far.
-        think lets the model reason for up to that many tokens first, which is slower and much better at plots."""
+        think lets the model reason first, up to THINK tokens, which is slower and much better at plots."""
         body = {
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            "temperature": temperature, "top_p": 0.95, "min_p": 0.03, "seed": seed, "max_tokens": max_tokens + think,
-            "chat_template_kwargs": {"enable_thinking": bool(think)}, "stream": True,
+            "temperature": temperature, "top_p": 0.95, "min_p": 0.03, "seed": seed, "max_tokens": max_tokens + (THINK + 100 if think else 0),
+            "chat_template_kwargs": {"enable_thinking": think}, "stream": True,
             "response_format": {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": schema}},
         }
         text, thought = "", 0
