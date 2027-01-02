@@ -162,7 +162,7 @@ export class Stage {
     const V = 2 * Math.tan(this.cam.fov * PI / 360), side = (b.shot.id.charCodeAt(0) + n) % 2 ? 1 : -1
     let see = 12, x = mid, y = 4.6, yaw = side * 0.1, pitch = 0.07, z = 0     // `see` is how many units tall the picture is
     const need = (wideX + (real.length > 2 ? 2.9 : 3.3) + (b.feature ? 3.3 : 0)) / 0.5625
-    const headY = f ? (f.seat ? f.seat + 0.48 + 2.75 : f.act.action === 'kneel' ? 3.9 : f.act.action === 'sit' ? 3.4 : tall * 0.845) : 4
+    const headY = f ? (f.seat ? f.seat + 0.48 + 2.75 : f.act.action === 'kneel' ? 3.9 : f.act.action === 'sit' ? 3.4 : tall * 0.845) - (['look_down', 'bow', 'cry'].includes(f.act.action) ? 0.55 : 0) : 4
     if (b.feature && real.length) x = mid + (real.length > 1 ? 1.15 : 1.2)
     if (c === 'wide' || c === 'pull_out') { see = Math.max(12.6, need * 1.05); y = see * 0.34 }
     else if (c === 'medium' || c === 'push_in' || c === 'orbit') { see = Math.max(real.length > 1 ? 9.6 : 8.4, real.length > 1 || b.feature ? need * 0.9 : 0); y = see * 0.31 + 0.75 }

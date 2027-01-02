@@ -387,3 +387,12 @@ def test_a_hung_stage_page_is_opened_again(tmp_path, monkeypatch):
     assert len(pages) >= 3
     seen = subprocess.run([render.ffmpeg(), "-i", str(out), "-map", "0:v", "-f", "null", "-"], capture_output=True, text=True).stderr
     assert "frame=  120" in seen
+
+
+def test_a_thing_fills_the_picture_only_when_the_line_is_about_it():
+    from towntales import script
+    who = {"people": [{"id": "Me", "kind": "boy"}, {"id": "Grandad", "kind": "old_man"}], "season": "none", "time": "day"}
+    shot = lambda feature, who_: {"see": f"Grandad by the {feature}.", "place": "living_room", "time": "day", "cast": [{"id": who_, "action": "idle", "emotion": "calm", "hold": "none"}], "feature": feature, "camera": "detail", "effect": "none", "sfx": "none", "label": "", "writing": ""}  # noqa: E731
+    lines = [{"who": "Narrator", "text": t} for t in ("In this town, shadows tell the truth.", "Grandad's shadow is always small.", "Nobody sat in the armchair.")]
+    out = script.direct(lines, [shot("table", "Grandad"), shot("table", "Grandad"), shot("armchair", "Me")], who, 2)
+    assert out[0]["camera"] == "wide" and out[1]["camera"] == "close"

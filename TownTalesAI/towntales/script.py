@@ -468,14 +468,17 @@ def direct(lines: list[dict], shots: list[dict], who: dict, turn: int) -> list[d
                             people[0]["action"] = "offer" if i % 2 else "hold_up"
                         break
         cam = s["camera"]
+        words = "|".join([ALSO.get(s["feature"], ""), s["feature"].replace("_", " "), *(k for k, v in SHOWN.items() if v == s["feature"])]).strip("|")
         hugging = any(a["action"].endswith("hug") for a in people)
         held = any(a["hold"] != "none" for a in people)
+        if cam == "detail" and not held and not _said(words, text):
+            cam = "close"  # a thing fills the picture only when it is what the line is about
         if i == 0:
             cam = "wide"
         elif cam == "over_shoulder" and len(people) != 2 or cam == "detail" and s["feature"] == "none" and not held or cam == "behind" and s["place"] not in OUTDOORS:
             cam = "medium"
         elif not people and cam in ("close", "push_in"):
-            cam = "detail" if s["feature"] != "none" else "wide"
+            cam = "detail" if s["feature"] != "none" and _said(words, text) else "wide"
         if cam == last_cam:
             cam = next(c for c in (("close", "medium", "push_in") if hugging or people else ("wide", "pull_out", "low")) if c != last_cam)
         if i == len(lines) - 1:
