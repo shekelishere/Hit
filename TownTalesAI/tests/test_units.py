@@ -353,3 +353,37 @@ def test_only_things_in_the_picture_are_on_stage():
     out = script.direct(lines, [shot("A boy and his shadow.", "school_hall", "none", "Me"), shot("Ollie runs.", "school_hall", "none", "Ollie"), shot("He rests in the garden.", "park", "fridge", "Me")], who, 2)
     assert out[1]["place"] == "park" and out[1]["feature"] == "tree" and out[1]["cast"][0]["action"] == "run" and out[1]["cast"][0]["hold"] == "none"
     assert [a["id"] for a in out[2]["cast"]] == ["Grandpa"] and out[2]["cast"][0]["action"] == "sleep" and out[2]["feature"] != "fridge"
+
+
+def test_a_hung_stage_page_is_opened_again(tmp_path, monkeypatch):
+    """One page is frozen and the other killed in the middle of a film. The film must still be whole."""
+    import os
+    import signal
+    import subprocess
+    import wave
+    from towntales import render, stage
+    if not stage.browser() or not hasattr(signal, "SIGSTOP"):
+        pytest.skip("needs a browser on Linux")
+    with wave.open(str(tmp_path / "a.wav"), "wb") as w:
+        w.setparams((1, 2, 48000, 0, "NONE", ""))
+        w.writeframes(bytes(2 * 48000 * 4))
+    shot = {"id": "a", "text": "", "speaker": "Narrator", "place": "street", "time": "day", "weather": "none", "cast": [], "feature": "none", "camera": "wide", "effect": "none", "start": 0, "end": 4}
+    script = {"people": [], "shots": [shot], "words": [], "seconds": 4, "seed": 1, "subtitles": {"on": False, "size": 80, "y": 0.5, "color": "#ffffff"}}
+    pages, real = [], stage._launch
+    monkeypatch.setattr(stage, "_launch", lambda *a: pages.append(real(*a)) or pages[-1])
+    monkeypatch.setattr(stage, "QUIET", 8)
+    hit = []
+
+    def report(f, m):
+        if m.startswith("Frame") and not hit:
+            hit.append(m)
+            kids = subprocess.run(["pgrep", "-f", stage_profile(pages[1])], capture_output=True, text=True).stdout.split()
+            for pid in kids:
+                os.kill(int(pid), signal.SIGSTOP)
+            pages[0].kill()
+    stage_profile = lambda p: next(a for a in p.args if a.startswith("--user-data-dir=")).split("=")[1]  # noqa: E731
+    out = tmp_path / "film.mp4"
+    stage.run(script, {}, report, lambda: False, tmp_path / "a.wav", out, encoder="cpu", quality="draft", size=(270, 480))
+    assert len(pages) >= 3
+    seen = subprocess.run([render.ffmpeg(), "-i", str(out), "-map", "0:v", "-f", "null", "-"], capture_output=True, text=True).stderr
+    assert "frame=  120" in seen

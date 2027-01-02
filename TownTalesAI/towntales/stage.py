@@ -26,7 +26,8 @@ from urllib.parse import parse_qs, urlparse
 from . import config, render
 
 W, H, FPS = config.WIDTH, config.HEIGHT, config.FPS
-QUIET = 240   # seconds without a single picture before a render counts as stuck
+QUIET = 75     # seconds without the next picture before its page counts as stuck and is opened again
+TRIES = 4      # times one page may be opened in a row without a single new picture
 
 
 def browser() -> str | None:
@@ -58,10 +59,11 @@ class _Server(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), _Handler)
         self.key, self.job, self.stills, self.lanes = secrets.token_urlsafe(18), job, stills, lanes
         self.frames: dict[int, bytes] = {}
-        self.cond, self.next, self.done, self.saved = threading.Condition(), 0, 0, 0
-        self.error = self.gpu = None
+        self.cond, self.next, self.saved = threading.Condition(), 0, set()
+        self.tags: dict[int, str] = {}     # the page now drawing each lane; anything an older one sends is refused
+        self.errors: dict[int, str] = {}
+        self.gpu = None
         self.closing = False
-        self.heard = time.monotonic()
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -82,8 +84,12 @@ class _Handler(BaseHTTPRequestHandler):
         s, u = self.server, urlparse(self.path)
         if u.path == f"/render/{s.key}/job":
             lane = int(parse_qs(u.query).get("lane", ["0"])[0])
-            job = {**s.job, "from": lane, "step": s.lanes}
-            job["stills"] = [x for i, x in enumerate(s.job["stills"]) if i % s.lanes == lane]
+            with s.cond:  # a page that was opened again carries on where the last one stopped
+                start = s.next + (lane - s.next) % s.lanes
+                while start in s.frames:
+                    start += s.lanes
+                job = {**s.job, "from": start, "step": s.lanes}
+                job["stills"] = [x for i, x in enumerate(s.job["stills"]) if i % s.lanes == lane and x["name"] not in s.saved]
             return self.reply(json.dumps(job).encode(), "application/json")
         file = (config.FRONTEND / u.path.lstrip("/")).resolve()
         if config.FRONTEND.resolve() in file.parents and file.is_file():
@@ -96,24 +102,24 @@ class _Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         if not u.path.startswith(f"/render/{s.key}/"):
             return self.reply(b"not found", code=404)
-        what, q = u.path.rsplit("/", 1)[1], parse_qs(u.query)
+        (tag, what), q = u.path.split("/")[-2:], parse_qs(u.query)
         with s.cond:
-            s.heard = time.monotonic()
+            if tag not in s.tags.values():
+                return self.reply(b"replaced", code=410)
             if what == "frame":
                 n = int(q["n"][0])
                 # A fast lane waits here, so unfinished frames never pile up in memory.
                 while n > s.next + 48 and not s.closing:
                     s.cond.wait(1)
-                s.frames[n] = body
+                if n >= s.next:
+                    s.frames[n] = body
             elif what == "still" and q["name"][0] in s.stills:
                 s.stills[q["name"][0]].write_bytes(body)
-                s.saved += 1
+                s.saved.add(q["name"][0])
             elif what == "hello":
                 s.gpu = body.decode(errors="replace")
-            elif what == "done":
-                s.done += 1
             elif what == "error":
-                s.error = body.decode(errors="replace")[:600]
+                s.errors[int(tag.split("-")[0])] = body.decode(errors="replace")[:600]
             s.cond.notify_all()
         self.reply()
 
@@ -126,6 +132,15 @@ def _launch(exe: str, url: str, profile: str) -> subprocess.Popen:
     if not config.IS_WINDOWS and hasattr(os, "geteuid") and os.geteuid() == 0:
         args.append("--no-sandbox")
     return subprocess.Popen([*args, url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **config.popen_flags())
+
+
+def _close(p: subprocess.Popen) -> None:
+    if p.poll() is None:
+        p.terminate()
+        try:
+            p.wait(8)
+        except subprocess.TimeoutExpired:
+            p.kill()
 
 
 def run(script: dict, stills: dict[str, tuple[float, Path]], report: Callable[[float, str], None], cancelled: Callable[[], bool],
@@ -146,9 +161,23 @@ def run(script: dict, stills: dict[str, tuple[float, Path]], report: Callable[[f
     profiles, pages, proc, log = [], [], None, None
     tmp = out.with_name(out.stem + ".part.mp4") if out else None
     try:
-        for lane in range(lanes):
+        opened = [0] * lanes
+
+        def open_page(lane: int) -> None:
+            opened[lane] += 1
+            with srv.cond:
+                srv.tags[lane] = f"{lane}-{len(profiles)}"
+                srv.errors.pop(lane, None)
             profiles.append(tempfile.mkdtemp(prefix="towntales-stage-"))
-            pages.append(_launch(exe, f"http://127.0.0.1:{srv.server_port}/stage.html?key={srv.key}&lane={lane}", profiles[-1]))
+            page = _launch(exe, f"http://127.0.0.1:{srv.server_port}/stage.html?key={srv.key}&lane={lane}&tag={srv.tags[lane]}", profiles[-1])
+            if lane < len(pages):
+                _close(pages[lane])
+                pages[lane] = page
+            else:
+                pages.append(page)
+
+        for lane in range(lanes):
+            open_page(lane)
         if out:
             log = open(config.LOGS / "video-encoder.log", "w+b")
             proc = subprocess.Popen([render.ffmpeg(), "-y", "-v", "error", "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", str(FPS), "-i", "-",
@@ -158,23 +187,32 @@ def run(script: dict, stills: dict[str, tuple[float, Path]], report: Callable[[f
                                      "-color_trc", "bt709", "-color_range", "tv", "-g", str(FPS * 2), "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
                                      "-t", f"{total / FPS:.3f}", "-movflags", "+faststart", str(tmp)],
                                     stdin=subprocess.PIPE, stdout=log, stderr=log, **config.popen_flags())
-        def wait_for(ready: Callable[[], bool]) -> None:
-            with srv.cond:
-                while not ready():
+        def wait_for(ready: Callable[[], bool], lane: int) -> None:
+            since = time.monotonic()
+            while True:
+                with srv.cond:
+                    if ready():
+                        opened[lane] = 1
+                        return
                     srv.cond.wait(0.5)
-                    if srv.error:
-                        raise RuntimeError(f"The 3D stage stopped: {srv.error}")
-                    if cancelled():
-                        raise InterruptedError
-                    if time.monotonic() - srv.heard > QUIET:
-                        raise RuntimeError("The 3D stage stopped answering. Update your graphics driver, then try again.")
+                    if ready():
+                        continue
+                    error = srv.errors.get(lane)
+                if cancelled():
+                    raise InterruptedError
+                if error or time.monotonic() - since > QUIET:
+                    if opened[lane] >= TRIES:
+                        raise RuntimeError(f"The 3D stage stopped: {error}" if error else "The 3D stage stopped answering. Update your graphics driver, then try again.")
+                    logging.warning("stage page %s %s, opening it again", lane, f"failed ({error})" if error else "went quiet")
+                    open_page(lane)
+                    since = time.monotonic()
         parts = len(stills) + total
         for i in range(len(stills)):
-            wait_for(lambda: srv.saved > i)
+            wait_for(lambda: job["stills"][i]["name"] in srv.saved, i % lanes)
             report((i + 1) / parts, f"Setting the stage, scene {i + 1} of {len(stills)}")
         began = time.monotonic()
         for n in range(total):
-            wait_for(lambda: n in srv.frames)
+            wait_for(lambda: n in srv.frames, n % lanes)
             with srv.cond:
                 data, srv.next = srv.frames.pop(n), n + 1
                 srv.cond.notify_all()
@@ -202,12 +240,7 @@ def run(script: dict, stills: dict[str, tuple[float, Path]], report: Callable[[f
             srv.closing = True
             srv.cond.notify_all()
         for p in [*pages, *([proc] if proc else [])]:
-            if p.poll() is None:
-                p.terminate()
-                try:
-                    p.wait(8)
-                except subprocess.TimeoutExpired:
-                    p.kill()
+            _close(p)
         srv.shutdown()
         srv.server_close()
         if log:
